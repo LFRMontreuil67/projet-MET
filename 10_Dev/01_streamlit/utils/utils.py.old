@@ -1,0 +1,58 @@
+import streamlit as st
+
+# --- Dictionnaire des utilisateurs ---
+users_db = {
+    "root": {
+        "password": "root",
+        "email": "root@example.com",
+        "name": "root",
+        "failed_login_attempts": 0,
+        "logged_in": False,
+        "role": "admin"
+    },
+    "user1": {
+        "password": "password1",
+        "email": "user1@example.com",
+        "name": "user1",
+        "failed_login_attempts": 0,
+        "logged_in": False,
+        "role": "user"
+    },
+    "user2": {
+        "password": "password2",
+        "email": "user2@example.com",
+        "name": "user2",
+        "failed_login_attempts": 0,
+        "logged_in": False,
+        "role": "user"
+    }
+}
+
+# --- Fonction pour trouver un utilisateur par son nom OU son email ---
+def find_user(identifier):
+    if identifier in users_db:
+        return users_db[identifier]
+    for user in users_db.values():
+        if user["email"] == identifier:
+            return user
+    return None
+
+# --- Authentification ---
+def authenticate(identifier, password):
+    user = find_user(identifier)
+    if user is None:
+        return False, "Utilisateur non trouvé."
+    if user["password"] != password:
+        user["failed_login_attempts"] += 1
+        return False, "Mot de passe incorrect."
+    user["failed_login_attempts"] = 0
+    user["logged_in"] = True
+    return True, user
+
+# --- Déconnexion ---
+def logout():
+    for user in users_db.values():
+        user["logged_in"] = False
+    st.session_state["logged_in"] = False
+    st.session_state["username"] = None
+    st.session_state["email"] = None
