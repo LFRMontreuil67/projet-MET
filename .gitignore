@@ -4,3 +4,7 @@
 09_Data/
 11_Env/
 Z_Archives/
+
+__pycache__/
+*.pyc
+*.pyo
