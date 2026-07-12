@@ -2,11 +2,8 @@ import pandas as pd
 import streamlit as st
 import requests
 
-FILES_DIR = "files"
-
 @st.cache_data
-def load_met_excel(filename: str) -> pd.DataFrame:
-    filepath = FILES_DIR+"/"+filename
+def load_met_excel(filepath: str) -> pd.DataFrame:
     df = pd.read_excel(filepath, dtype={"Object_ID": str, "Object _MET_ID": str})
     df.columns = df.columns.str.strip()
     return df
@@ -16,10 +13,24 @@ def get_primary_image(object_id):
     data = requests.get(url).json()
     return data.get("primaryImage") or data.get("primaryImageSmall")
 
-def get_primary_image(object_id):
-    url = f"https://collectionapi.metmuseum.org/public/collection/v1/objects/{object_id}"
-    data = requests.get(url).json()
-    return data.get("primaryImage") or data.get("primaryImageSmall")
+def truncate_medium(text, max_len=30):
+    """Tronque à la 1ère virgule ou point ; sinon à max_len caractères
+    en conservant le dernier mot entier (coupe au dernier espace)."""
+    if pd.isna(text):
+        return ""
+    text = str(text)
+
+    positions = [text.find(c) for c in (",", ".") if c in text]
+    if positions:
+        text = text[: min(positions)]
+
+    text = text.strip()
+    if len(text) > max_len:
+        truncated = text[:max_len]
+        last_space = truncated.rfind(" ")
+        text = truncated[:last_space] if last_space > 0 else truncated
+
+    return text.strip()
 
 def apply_photo_frame_style():
     st.markdown(
@@ -44,7 +55,235 @@ def apply_photo_frame_style():
             width: 100%;
             object-fit: cover;
         }
+        .photo-frame p {
+            text-align: center;
+            font-size: 13px;
+            margin: 4px 0;
+        }
+        .photo-frame p.medium {
+            font-size: 11px;
+            color: #666;
+            font-style: italic;
+            margin: 2px 0;
+        }
+        .photo-frame p.author {
+            font-size: 11px;
+            color: #333;
+            font-weight: 600;
+            margin: 2px 0;
+        }
+        .photo-frame p.meta {
+            font-size: 10px;
+            color: #888;
+            margin: 1px 0;
+        }
+        .photo-frame p.desc {
+            font-size: 11px;
+            color: #444;
+            margin: 2px 0;
+        }
+        .photo-frame a.met-link {
+            font-size: 11px;
+            color: #1a73e8;
+            text-decoration: none;
+        }
+        .photo-frame a.met-link:hover {
+            text-decoration: underline;
+        }
         </style>
         """,
         unsafe_allow_html=True,
     )
+
+# Départements représentés dans le dataset (nom exact -> slug de fichier)
+DEPARTMENTS = {
+    "Arts of Africa": "arts_of_africa",
+    "Asian Art": "asian_art",
+    "European Paintings": "european_paintings",
+    "Islamic Art": "islamic_art",
+    "Modern Art": "modern_art",
+    "Photographs": "photographs",
+    "The American Wing": "the_american_wing",
+}
+
+def render_department_page(department_name: str, n_photos: int = 8):
+    """Page de présentation d'un département : filtre par Culture +
+    grille de photos (2 lignes de 4 par défaut), avec les infos détaillées
+    de chaque œuvre."""
+    import html
+
+    df = st.session_state.df
+    dept_df = df[df["Department"] == department_name]
+
+    st.title(department_name)
+    st.write(f"Présentation de la collection : {department_name}")
+
+    cultures = ["Tous"] + sorted(dept_df["Culture"].dropna().unique().tolist())
+    culture = st.selectbox("Culture", cultures)
+
+    filtered = dept_df.copy()
+    if culture != "Tous":
+        filtered = filtered[filtered["Culture"] == culture]
+
+    filtered = filtered.head(n_photos).reset_index(drop=True)
+    n = len(filtered)
+
+    st.write(f"{n} résultat(s) affiché(s)")
+
+    if n == 0:
+        st.write("Aucune œuvre trouvée pour ces critères.")
+        return
+
+    apply_photo_frame_style()
+
+    cards = []
+    for i in range(n):
+        row = filtered.iloc[i]
+        image_url = get_primary_image(row["Object_ID"])
+
+        title = html.escape(str(row["Objec_ Name"])) if pd.notna(row["Objec_ Name"]) else ""
+        artist = html.escape(truncate_medium(row["Artist_Name"])) if pd.notna(row["Artist_Name"]) else ""
+        date = html.escape(str(row["Obj_Estimated_Date"])) if pd.notna(row["Obj_Estimated_Date"]) else ""
+        medium = html.escape(truncate_medium(row["Medium"])) if pd.notna(row["Medium"]) else ""
+        year = html.escape(str(row["Acquisition_Year"])) if pd.notna(row["Acquisition_Year"]) else ""
+        desc = html.escape(truncate_medium(row["Desc_Artiste"])) if pd.notna(row["Desc_Artiste"]) else ""
+        url = row["Object_URL"] if pd.notna(row["Object_URL"]) else None
+
+        link_html = (
+            f'<a class="met-link" href="{html.escape(str(url))}" target="_blank">Voir sur le MET</a>'
+            if url else ""
+        )
+
+        image_html = f'<img src="{image_url}" />' if image_url else "<p>Pas d'image</p>"
+
+        cards.append(
+            f'<div>{image_html}'
+            f'<p class="caption">{title}</p>'
+            f'<p class="author">{artist}</p>'
+            f'<p class="meta">{date} — Acquis en {year}</p>'
+            f'<p class="medium">{medium}</p>'
+            f'<p class="desc">{desc}</p>'
+            f'{link_html}</div>'
+        )
+
+    gallery_html = '<div class="photo-frame">' + "".join(cards) + "</div>"
+    st.markdown(gallery_html, unsafe_allow_html=True)
+
+def render_new_acquisitions_page(year: int, n_works: int = 6):
+    """Page 'Nouvelles acquisitions' pour une année donnée : 6 œuvres,
+    une ligne par œuvre, photo à gauche / description à droite."""
+    df = st.session_state.df
+
+    subset = df[
+        (df["Acquisition_Year"] == year)
+        & (df["Object_URL"].notna())
+        & (df["Is Public Domain"] == True)
+    ].head(n_works).reset_index(drop=True)
+
+    st.title(f"Nouvelles acquisitions {year}")
+    st.write(f"{len(subset)} œuvre(s) acquise(s) en {year}")
+
+    if subset.empty:
+        st.write("Aucune œuvre trouvée pour cette année.")
+        return
+
+    for i in range(len(subset)):
+        row = subset.iloc[i]
+        col_img, col_desc = st.columns([1, 2])
+
+        image_url = get_primary_image(row["Object_ID"])
+        with col_img:
+            if image_url:
+                st.image(image_url, width=200)
+            else:
+                st.write("Pas d'image")
+
+        with col_desc:
+            title = str(row["Objec_ Name"]) if pd.notna(row["Objec_ Name"]) else ""
+            artist = truncate_medium(row["Artist_Name"]) if pd.notna(row["Artist_Name"]) else ""
+            culture = str(row["Culture"]) if pd.notna(row["Culture"]) else ""
+            date = str(row["Obj_Estimated_Date"]) if pd.notna(row["Obj_Estimated_Date"]) else ""
+            medium = truncate_medium(row["Medium"]) if pd.notna(row["Medium"]) else ""
+            desc = truncate_medium(row["Desc_Artiste"]) if pd.notna(row["Desc_Artiste"]) else ""
+            url = row["Object_URL"] if pd.notna(row["Object_URL"]) else None
+
+            st.markdown(f"### {title}")
+            if artist:
+                st.markdown(f"**{artist}**")
+            meta_line = " — ".join(v for v in (culture, date) if v)
+            if meta_line:
+                st.write(meta_line)
+            if medium:
+                st.write(f"*{medium}*")
+            if desc:
+                st.write(desc)
+            if url:
+                st.markdown(f"[Voir sur le MET]({url})")
+
+        st.divider()
+
+@st.cache_data
+def load_events_excel(filepath: str) -> pd.DataFrame:
+    df = pd.read_excel(filepath)
+    df.columns = df.columns.str.strip()
+    for col in df.select_dtypes(include="object").columns:
+        df[col] = df[col].str.strip()
+    return df
+
+def render_single_event(row: dict, n_photos: int = 4):
+    """Page d'un évènement/exposition unique (une ligne du fichier events) :
+    toutes les infos brutes + galerie de photos liées à la Culture ou
+    l'Artiste concerné (même format que la page album)."""
+    import html
+
+    theme = row.get("Thèmatique")
+    event_type = row.get("Type")
+    type_expo = row.get("Type Expo")
+    date_debut = row.get("date début")
+    date_fin = row.get("date fin")
+    inscription = row.get("Inscription")
+    presentation = row.get("Présentation")
+
+    st.title(str(theme))
+    st.write(f"Type : {event_type}")
+    st.write(f"Type Expo : {type_expo}")
+
+    date_line = f"Du {date_debut:%d/%m/%Y}" if pd.notna(date_debut) else ""
+    if pd.notna(date_fin):
+        date_line += f" au {date_fin:%d/%m/%Y}"
+    if date_line:
+        st.write(date_line)
+
+    st.write(f"Inscription : {inscription}")
+
+    if pd.notna(presentation) and str(presentation).strip():
+        st.write(str(presentation))
+    else:
+        st.write("_Présentation à venir._")
+
+    df = st.session_state.df
+
+    if type_expo == "Culture":
+        related = df[df["Culture"].astype(str).str.contains(str(theme), case=False, na=False)]
+    else:
+        related = df[df["Artist_Name"].astype(str).str.contains(str(theme), case=False, na=False)]
+
+    related = related[related["Object_URL"].notna()].head(n_photos).reset_index(drop=True)
+
+    if related.empty:
+        st.write("Pas de photo disponible pour ce thème.")
+    else:
+        apply_photo_frame_style()
+        cards = []
+        for j in range(len(related)):
+            r = related.iloc[j]
+            image_url = get_primary_image(r["Object_ID"])
+            caption = html.escape(str(r["Objec_ Name"])) if pd.notna(r["Objec_ Name"]) else ""
+            medium = html.escape(truncate_medium(r["Medium"])) if pd.notna(r["Medium"]) else ""
+            image_html = f'<img src="{image_url}" />' if image_url else "<p>Pas d'image</p>"
+            cards.append(
+                f'<div>{image_html}<p class="caption">{caption}</p>'
+                f'<p class="medium">{medium}</p></div>'
+            )
+        gallery_html = '<div class="photo-frame">' + "".join(cards) + "</div>"
+        st.markdown(gallery_html, unsafe_allow_html=True)

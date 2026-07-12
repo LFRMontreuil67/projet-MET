@@ -3,6 +3,7 @@
 #
 
 import streamlit as st
+import pandas as pd
 from utils import utils
 
 # with st.sidebar:
@@ -32,7 +33,7 @@ if class_level != "Tous":
 if culture != "Tous":
     filtered = filtered[filtered["Culture"] == culture]
 
-filtered = filtered.head(5).reset_index(drop=True)
+filtered = filtered.head(4).reset_index(drop=True)
 n = len(filtered)
 
 st.write(f"{n} résultat(s) affiché(s)")
@@ -40,14 +41,27 @@ st.write(f"{n} résultat(s) affiché(s)")
 if n == 0:
     st.write("Aucune œuvre trouvée pour ces critères.")
 else:
+    import html
+
     utils.apply_photo_frame_style()
-    st.markdown('<div class="photo-frame">', unsafe_allow_html=True)
-    cols = st.columns(n)
-    for i, col in enumerate(cols):
+
+    cards = []
+    for i in range(n):
         row = filtered.iloc[i]
         image_url = utils.get_primary_image(row["Object_ID"])
+        caption = html.escape(str(row["Objec_ Name"]))
+        medium = html.escape(utils.truncate_medium(row["Medium"])) if pd.notna(row["Medium"]) else ""
+        artist = html.escape(utils.truncate_medium(row["Artist_Name"])) if pd.notna(row["Artist_Name"]) else ""
         if image_url:
-            col.image(image_url, caption=row["Objec_ Name"], width=150)
+            cards.append(
+                f'<div><img src="{image_url}" /><p class="caption">{caption}</p>'
+                f'<p class="medium">{medium}</p><p class="author">{artist}</p></div>'
+            )
         else:
-            col.write("Pas d'image")
-    st.markdown('</div>', unsafe_allow_html=True)
+            cards.append(
+                f'<div><p>Pas d\'image</p><p class="caption">{caption}</p>'
+                f'<p class="medium">{medium}</p><p class="author">{artist}</p></div>'
+            )
+
+    gallery_html = '<div class="photo-frame">' + "".join(cards) + "</div>"
+    st.markdown(gallery_html, unsafe_allow_html=True)
