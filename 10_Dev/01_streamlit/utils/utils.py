@@ -363,3 +363,119 @@ def render_single_event(row: dict, n_photos: int = 4):
             )
         gallery_html = '<div class="photo-frame">' + "".join(cards) + "</div>"
         st.markdown(gallery_html, unsafe_allow_html=True)
+
+
+# ============================================================================
+# Moteur de recommandation basique (prompt v0.4, section 18.6)
+# ============================================================================
+
+@st.cache_data
+def load_survey_csv(filepath: str) -> pd.DataFrame:
+    """Charge MET_Survey_v0_4.csv en gardant les champs vides volontaires
+    (ex. Email non renseigné) comme chaînes vides plutôt que NaN."""
+    df = pd.read_csv(filepath, keep_default_na=False)
+    return df
+
+
+def find_visitor_by_email(email: str, survey_df: pd.DataFrame):
+    """Retourne la ligne du survey correspondant à cet email (ou None si
+    l'email est vide ou non reconnu)."""
+    if not email or not email.strip():
+        return None
+    email = email.strip().lower()
+    match = survey_df[survey_df["Email"].str.lower() == email]
+    if match.empty:
+        return None
+    return match.iloc[0]
+
+
+def render_email_gate_and_recommendations(niveau_cible: str, type_offre: str, events_df: pd.DataFrame):
+    """Portail affiché en haut des pages 'Expositions Temporaires' / 'Evènements' :
+    - demande l'email du visiteur ;
+    - si reconnu dans le survey, affiche les offres de niveau `niveau_cible`
+      ('Gold' ou 'Platinium') au lieu des offres 'Standard' ;
+    - affiche en plus une petite galerie d'œuvres du MET liées au Département
+      (et si possible à l'artiste cité/découvert) de ce visiteur.
+    `events_df` est déjà filtré sur 'Exposition temporaire' ou 'Evènements'."""
+    import html
+
+    st.subheader("Vous êtes déjà venu(e) ? Identifiez-vous")
+    st.write(
+        f"Renseignez l'email utilisé lors d'un précédent survey pour débloquer nos offres "
+        f"{niveau_cible} et découvrir des œuvres sélectionnées pour vous."
+    )
+
+    col_email, col_btn = st.columns([3, 1])
+    email_input = col_email.text_input("Email", key=f"email_input_{niveau_cible}", label_visibility="collapsed",
+                                        placeholder="votre.email@exemple.test")
+    valider = col_btn.button("Valider", key=f"valider_{niveau_cible}")
+
+    state_key = f"visitor_email_{niveau_cible}"
+    if valider:
+        st.session_state[state_key] = email_input
+
+    email_val = st.session_state.get(state_key, "")
+    survey_df = st.session_state.get("survey_df")
+    visitor = find_visitor_by_email(email_val, survey_df) if (email_val and survey_df is not None) else None
+
+    if email_val and visitor is None:
+        st.info("Email non reconnu — voici nos offres Standard.")
+    elif visitor is not None:
+        st.success(f"Bienvenue ! En tant que visiteur reconnu, vous avez accès à nos offres {niveau_cible}.")
+
+    niveau_a_afficher = niveau_cible if visitor is not None else "Standard"
+
+    st.markdown(f"### Nos offres {niveau_a_afficher}")
+    offres = events_df[events_df["Niveau_offre"] == niveau_a_afficher]
+    if offres.empty:
+        st.write("Aucune offre disponible pour le moment dans cette catégorie.")
+    for _, row in offres.iterrows():
+        with st.container(border=True):
+            st.markdown(f"**{row['Thèmatique']}**  ·  {row['Type Expo']}")
+            date_debut, date_fin = row.get("date début"), row.get("date fin")
+            if pd.notna(date_debut):
+                date_line = f"Du {date_debut:%d/%m/%Y}"
+                if pd.notna(date_fin):
+                    date_line += f" au {date_fin:%d/%m/%Y}"
+                st.caption(date_line)
+            st.write(row.get("Présentation", ""))
+
+    if visitor is not None:
+        st.markdown("### Œuvres qui pourraient vous intéresser")
+        met_df = st.session_state.get("df")
+        dept = visitor.get("Department")
+        artist_pref = visitor.get("artist_named") or visitor.get("discovered_artist")
+
+        subset = met_df[met_df["Department"] == dept]
+        if artist_pref:
+            subset_artist = subset[
+                subset["Artist_Name"].astype(str).str.contains(str(artist_pref), case=False, na=False, regex=False)
+            ]
+            if not subset_artist.empty:
+                subset = subset_artist
+        subset = subset[subset["Object_URL"].notna()].head(6).reset_index(drop=True)
+
+        if subset.empty:
+            st.write("Pas d'œuvre disponible pour le moment.")
+        else:
+            apply_photo_frame_style()
+            cards = []
+            for _, r in subset.iterrows():
+                image_url = get_primary_image(r["Object_ID"])
+                title = html.escape(str(r["Objec_ Name"])) if pd.notna(r["Objec_ Name"]) else ""
+                artist = html.escape(str(r["Artist_Name"])) if pd.notna(r["Artist_Name"]) else ""
+                image_html = f'<img src="{image_url}" />' if image_url else "<p>Pas d'image</p>"
+                cards.append(
+                    f'<div>{image_html}<p class="caption">{title}</p>'
+                    f'<p class="author">{artist}</p></div>'
+                )
+            st.markdown('<div class="photo-frame">' + "".join(cards) + "</div>", unsafe_allow_html=True)
+
+
+def render_offres_landing_page(page_title: str, type_offre: str, niveau_cible: str):
+    """Page d'accueil pour 'Expositions Temporaires' ou 'Evènements' : portail
+    email + offres + œuvres recommandées, filtré sur le Type d'offre concerné."""
+    st.title(page_title)
+    events_df = st.session_state.events_df
+    filtered = events_df[events_df["Type"] == type_offre]
+    render_email_gate_and_recommendations(niveau_cible, type_offre, filtered)

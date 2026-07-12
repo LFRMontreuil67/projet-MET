@@ -47,6 +47,10 @@ events_file = os.path.join(data_dir, "projetMET_Evt.xlsx")
 if "events_df" not in st.session_state:
     st.session_state.events_df = utils.load_events_excel(events_file)
 
+survey_file = os.path.join(data_dir, "MET_Survey_v0_4.csv")
+if "survey_df" not in st.session_state:
+    st.session_state.survey_df = utils.load_survey_csv(survey_file)
+
 if "env_relative_dir" not in st.session_state:
     st.session_state.env_relative_dir = ENV_PATHS[env]
 
@@ -104,12 +108,16 @@ rencontre_pages = [
     for _, row in rencontre_rows.iterrows()
 ]
 
+admin_page = os.path.join(pages_dir, "admin.py")
+expo_landing_page = os.path.join(pages_dir, "expositions_temporaires.py")
+evt_landing_page = os.path.join(pages_dir, "evenements.py")
+
 pg = st.navigation({
-    "Accueil": [st.Page(accueil_page, title="Accueil")],
+    "Accueil": [st.Page(accueil_page, title="Accueil"), st.Page(admin_page, title="Admin")],
     "Album": [st.Page(album_page, title="Toutes recherches")] + department_pages,
     "Nouvelles Acquisitions": acquisitions_pages,
-    "Expositions Temporaires": expo_pages,
-    "Evènements": rencontre_pages,
+    "Expositions Temporaires": [st.Page(expo_landing_page, title="Découvrir")] + expo_pages,
+    "Evènements": [st.Page(evt_landing_page, title="Découvrir")] + rencontre_pages,
 }, position="top")
 
 utils.style_top_nav()
