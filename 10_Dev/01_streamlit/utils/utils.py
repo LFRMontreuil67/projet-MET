@@ -95,6 +95,81 @@ def apply_photo_frame_style():
         unsafe_allow_html=True,
     )
 
+def style_top_nav():
+    """Bandeau horizontal (st.navigation position='top') mis en évidence :
+    fond bleu clair sur toute la largeur, texte plus grand et en gras."""
+    st.markdown(
+        """
+        <style>
+        [data-testid="stHeader"] {
+            background-color: #d6ecff !important;
+            border-bottom: 2px solid #808080 !important;
+        }
+        [data-testid="stHeader"] p,
+        [data-testid="stHeader"] span,
+        [data-testid="stHeader"] div[data-testid="stMarkdownContainer"] {
+            font-weight: 700 !important;
+            font-size: 1.2rem !important;
+            color: #0d4f8b !important;
+        }
+        .block-container,
+        [data-testid="stMainBlockContainer"] {
+            padding-top: 1.5rem !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+def render_entree_image(image_path, left_image_path=None, right_image_path=None, height=280, gap=100, side_max_width=187):
+    """Bandeau bleu clair pleine largeur. Les images gauche/droite sont collées
+    aux bords extrêmes de la page mais limitées en largeur (side_max_width) pour
+    ne pas dominer le visuel ; la photo centrale du MET garde un espace généreux
+    (gap) de chaque côté, sans les toucher."""
+    from PIL import Image
+    from io import BytesIO
+    import base64
+
+    def _encode(path, target_height, crop_to_width=None):
+        img = Image.open(path).convert("RGB")
+        ratio = target_height / img.height
+        new_width = max(1, int(img.width * ratio))
+        img = img.resize((new_width, target_height))
+        if crop_to_width and new_width > crop_to_width:
+            left = (new_width - crop_to_width) // 2
+            img = img.crop((left, 0, left + crop_to_width, target_height))
+        buffer = BytesIO()
+        img.save(buffer, format="JPEG", quality=85)
+        return base64.b64encode(buffer.getvalue()).decode()
+
+    center_b64 = _encode(image_path, height)
+    left_html = ""
+    right_html = ""
+
+    if left_image_path:
+        left_b64 = _encode(left_image_path, height)
+        left_html = f'<img src="data:image/jpeg;base64,{left_b64}" style="height:{height}px; width:{side_max_width}px; display:block; object-fit:cover;" />'
+
+    if right_image_path:
+        right_b64 = _encode(right_image_path, height)
+        right_html = f'<img src="data:image/jpeg;base64,{right_b64}" style="height:{height}px; width:{side_max_width}px; display:block; object-fit:cover;" />'
+
+    st.markdown(
+        f"""
+        <div style="background-color:#d6ecff; border-top:2px solid #808080; border-bottom:2px solid #808080;
+                    width:100vw; margin-left:calc(50% - 50vw); margin-right:calc(50% - 50vw);
+                    display:flex; align-items:flex-start; justify-content:space-between;">
+            {left_html}
+            <div style="flex:1; display:flex; justify-content:center;">
+                <img src="data:image/jpeg;base64,{center_b64}" style="height:{height}px; width:auto; display:block;
+                            border-radius:8px; border:2px solid #333; flex-shrink:0; margin:0 {gap}px;" />
+            </div>
+            {right_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 # Départements représentés dans le dataset (nom exact -> slug de fichier)
 DEPARTMENTS = {
     "Arts of Africa": "arts_of_africa",
@@ -119,7 +194,8 @@ def render_department_page(department_name: str, n_photos: int = 8):
     st.write(f"Présentation de la collection : {department_name}")
 
     cultures = ["Tous"] + sorted(dept_df["Culture"].dropna().unique().tolist())
-    culture = st.selectbox("Culture", cultures)
+    col_filter, _ = st.columns([1, 3])
+    culture = col_filter.selectbox("Culture", cultures)
 
     filtered = dept_df.copy()
     if culture != "Tous":

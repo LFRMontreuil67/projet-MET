@@ -13,21 +13,24 @@ from utils import utils
 
 df = st.session_state.df
 
-st.title("Bienvenue sur ma page d'accueil !")
+st.title("Metropolitan Museum of Art")
 st.write("Recherche dans la collection du MET")
 
 departments = ["Tous"] + sorted(df["Department"].dropna().unique().tolist())
-classes = ["Tous"] + sorted(df["Class_level_ 1"].dropna().unique().tolist())
-cultures = ["Tous"] + sorted(df["Culture"].dropna().unique().tolist())
 
 col1, col2, col3 = st.columns(3)
-department = col1.selectbox("Department", departments)
-class_level = col2.selectbox("Class_level_1", classes)
+department = col1.selectbox("Departments", departments)
+
+# Le Department choisi restreint les options proposées pour les 2 autres filtres
+dept_filtered = df if department == "Tous" else df[df["Department"] == department]
+
+classes = ["Tous"] + sorted(dept_filtered["Class_level_ 1"].dropna().unique().tolist())
+cultures = ["Tous"] + sorted(dept_filtered["Culture"].dropna().unique().tolist())
+
+class_level = col2.selectbox("Type d'oeuvres", classes)
 culture = col3.selectbox("Culture", cultures)
 
-filtered = df.copy()
-if department != "Tous":
-    filtered = filtered[filtered["Department"] == department]
+filtered = dept_filtered.copy()
 if class_level != "Tous":
     filtered = filtered[filtered["Class_level_ 1"] == class_level]
 if culture != "Tous":

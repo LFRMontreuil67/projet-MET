@@ -15,6 +15,11 @@ ENV_DATA_FILES = {
     "prod": "TESTMetObjects.xlsx",
 }
 
+ENV_IMG_DIRS = {
+    "dev": "10_Dev/00_img",
+    "prod": "20_Prod/00_img",
+}
+
 if env not in ENV_PATHS:
     raise ValueError(f"Environnement inconnu : {env}. Utilise 'dev' ou 'prod'.")
 
@@ -22,10 +27,17 @@ base_dir = os.path.dirname(os.path.abspath(__file__))
 env_dir = os.path.join(base_dir, ENV_PATHS[env])
 data_dir = os.path.join(base_dir, "09_Data")
 data_file = os.path.join(data_dir, ENV_DATA_FILES[env])
+img_dir = os.path.join(base_dir, ENV_IMG_DIRS[env])
+entree_image_path = os.path.join(img_dir, "MET_Entree_principale.png")
+left_image_path = os.path.join(img_dir, "Entete_left_side.png")
+right_image_path = os.path.join(img_dir, "Entete_right_side.png")
 
 sys.path.append(env_dir)
 
 import streamlit as st
+
+st.set_page_config(layout="wide")
+
 from utils import utils
 
 if "df" not in st.session_state:
@@ -93,10 +105,14 @@ rencontre_pages = [
 ]
 
 pg = st.navigation({
-    "Navigation": [st.Page(accueil_page, title="Accueil")],
+    "Accueil": [st.Page(accueil_page, title="Accueil")],
     "Album": [st.Page(album_page, title="Toutes recherches")] + department_pages,
     "Nouvelles Acquisitions": acquisitions_pages,
     "Expositions Temporaires": expo_pages,
-    "Rencontres": rencontre_pages,
+    "Evènements": rencontre_pages,
 }, position="top")
+
+utils.style_top_nav()
+utils.render_entree_image(entree_image_path, left_image_path, right_image_path)
+
 pg.run()
