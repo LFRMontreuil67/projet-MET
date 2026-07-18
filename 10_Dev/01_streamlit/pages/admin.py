@@ -4,9 +4,10 @@
 # graphique par graphique, juste après le texte du modèle qui l'a produit.
 #
 # 2 boîtes de sélection distinctes :
-#   1) Référentiels (v0_4-MetObjects.xlsx, projetMET_Evt.xlsx) -> analyse descriptive simple.
-#   2) Survey (MET_Survey_v0_4.csv, le fichier le plus riche) -> boîte dédiée avec 2 modes :
-#      'Analyse descriptive' (analyse_survey.py) ou 'Analyse Machine Learning' (analyse_ml.py).
+#   1) Survey (MET_Survey_v0_4.csv, le fichier le plus riche) -> boîte dédiée,
+#      placée en premier, avec 3 modes : 'Analyse descriptive' (analyse_survey.py),
+#      'Analyse Machine Learning' (analyse_ml.py), 'KPIs A/B Test' (analyse_ab_test.py).
+#   2) Référentiels (v0_4-MetObjects.xlsx, projetMET_Evt.xlsx) -> analyse descriptive simple.
 #
 
 import os
@@ -24,8 +25,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "03 - Analyse des données"))
 
 # Facteur de réduction d'affichage des graphiques (la taille du fichier PNG
-# reste inchangée/nette ; seule la taille affichée dans la page est divisée).
-IMAGE_SCALE = 1 / 3
+# reste inchangée/nette ; seule la taille affichée dans la page est ajustée).
+IMAGE_SCALE = 2 / 3
 
 FIG_MARKER = re.compile(r"^\[graphique enregistré\]\s*(.+\.png)\s*$")
 
@@ -69,9 +70,29 @@ def lancer_et_afficher(script_path, timeout=180):
 
 
 # --------------------------------------------------------------------
-# 1. Référentiels
+# 1. Survey — boîte dédiée (fichier le plus riche), en premier, 3 modes
 # --------------------------------------------------------------------
-st.header("1. Référentiels")
+st.header("1. Analyse des choix de modèles ML")
+st.write("Le fichier de faits, le plus riche des 3. Trois modes d'analyse disponibles.")
+
+SCRIPTS_SURVEY = {
+    "Analyse descriptive": "analyse_survey.py",
+    "Analyse Machine Learning": "analyse_ml.py",
+    "KPIs A/B Test (moteur de recommandation)": "analyse_ab_test.py",
+}
+
+col_survey, _ = st.columns([1, 2])
+choix_survey = col_survey.selectbox("Mode d'analyse", list(SCRIPTS_SURVEY.keys()), key="select_survey")
+
+if st.button("Lancer l'analyse", key="btn_survey"):
+    lancer_et_afficher(os.path.join(SCRIPTS_DIR, SCRIPTS_SURVEY[choix_survey]))
+
+st.divider()
+
+# --------------------------------------------------------------------
+# 2. Référentiels
+# --------------------------------------------------------------------
+st.header("2. Référentiels")
 st.write("Analyse descriptive simple des 2 fichiers de référence.")
 
 SCRIPTS_REF = {
@@ -84,22 +105,3 @@ choix_ref = col_ref.selectbox("Référentiel à analyser", list(SCRIPTS_REF.keys
 
 if st.button("Lancer l'analyse", key="btn_ref"):
     lancer_et_afficher(os.path.join(SCRIPTS_DIR, SCRIPTS_REF[choix_ref]))
-
-st.divider()
-
-# --------------------------------------------------------------------
-# 2. Survey — boîte dédiée (fichier le plus riche), 2 modes
-# --------------------------------------------------------------------
-st.header("2. Survey — MET_Survey_v0_4.csv")
-st.write("Le fichier de faits, le plus riche des 3. Deux modes d'analyse disponibles.")
-
-SCRIPTS_SURVEY = {
-    "Analyse descriptive": "analyse_survey.py",
-    "Analyse Machine Learning": "analyse_ml.py",
-}
-
-col_survey, _ = st.columns([1, 2])
-choix_survey = col_survey.selectbox("Mode d'analyse", list(SCRIPTS_SURVEY.keys()), key="select_survey")
-
-if st.button("Lancer l'analyse", key="btn_survey"):
-    lancer_et_afficher(os.path.join(SCRIPTS_DIR, SCRIPTS_SURVEY[choix_survey]))

@@ -17,6 +17,8 @@ Usage : python analyse_survey.py
 """
 
 import os
+import re
+import textwrap
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
@@ -61,12 +63,40 @@ def section(title):
     print("=" * 70)
 
 
+def pprint(text, width=100):
+    """Comme print(), mais avec un retour à la ligne automatique pour les
+    paragraphes de texte trop longs (adapté à la largeur d'écran affichée
+    dans Streamlit). Les tableaux (lignes avec alignement par espaces
+    multiples, ex. df.to_string()) ne sont pas retouchés pour ne pas casser
+    leur mise en colonnes."""
+    out_lines = []
+    for line in str(text).split("\n"):
+        # Heuristique table vs prose : une vraie ligne de tableau a PLUSIEURS zones
+        # d'espaces multiples (une par séparation de colonne) ; un simple libellé
+        # aligné ("Colonnes             : ...") n'en a qu'une seule -> à retoucher.
+        multi_space_zones = len(re.findall(r"  +", line))
+        if len(line) > width and multi_space_zones <= 1:
+            prefix = ""
+            m = re.match(r"^(.*?:\s+)(.*)$", line)
+            if m and len(m.group(1)) < 40:
+                prefix, line = m.group(1), m.group(2)
+            wrapped = textwrap.fill(line, max(width - len(prefix), 20))
+            wrapped = "\n".join(
+                (prefix + wrapped.splitlines()[0] if i == 0 else " " * len(prefix) + l)
+                for i, l in enumerate(wrapped.splitlines())
+            )
+            out_lines.append(wrapped)
+        else:
+            out_lines.append(line)
+    print("\n".join(out_lines))
+
+
 def main():
     # keep_default_na=False : les champs volontairement vides (ex. Email non
     # renseigné, durée de séjour pour un résident New-Yorkais) doivent rester
     # des chaînes vides '' et non être convertis en NaN.
     section("0. Méthode utilisée dans cette analyse")
-    print(
+    pprint(
         "Cette analyse reste volontairement DESCRIPTIVE (pas de modèle Machine Learning ici) :\n"
         "  - les métriques (sections 1 à 10) sont des comptages/pourcentages/croisements directs ;\n"
         "  - le 'score d'assiduité' (section 11) est une somme de règles fixées à la main, pas appris\n"
@@ -78,41 +108,41 @@ def main():
     df = pd.read_csv(FILE_PATH, keep_default_na=False)
 
     section("1. Volumétrie générale")
-    print(f"Nombre de réponses (surveys) : {len(df)}")
-    print(f"Colonnes                     : {list(df.columns)}")
+    pprint(f"Nombre de réponses (surveys) : {len(df)}")
+    pprint(f"Colonnes                     : {list(df.columns)}")
 
     section("2. Taux de remplissage par colonne (hors vides volontaires)")
     taux_rempli = (df != "").mean().sort_values() * 100
-    print(taux_rempli.round(1).to_string())
+    pprint(taux_rempli.round(1).to_string())
 
     # ------------------------------------------------------------------
     # Métriques descriptives simples, colonne par colonne
     # ------------------------------------------------------------------
     section("3. Répartition Profil (Initié / Grand Public / Autre)")
-    print((df["Profil"].value_counts(normalize=True) * 100).round(1).to_string())
+    pprint((df["Profil"].value_counts(normalize=True) * 100).round(1).to_string())
 
     section("4. Répartition Origine")
-    print((df["Origine"].value_counts(normalize=True) * 100).round(1).to_string())
+    pprint((df["Origine"].value_counts(normalize=True) * 100).round(1).to_string())
 
     section("5. Répartition Avis")
-    print((df["Avis"].value_counts(normalize=True) * 100).round(1).to_string())
+    pprint((df["Avis"].value_counts(normalize=True) * 100).round(1).to_string())
 
     section("6. Répartition Nombre de visites")
-    print((df["Nb_visites"].value_counts(normalize=True) * 100).round(1).to_string())
+    pprint((df["Nb_visites"].value_counts(normalize=True) * 100).round(1).to_string())
 
     section("7. Répartition par Département")
-    print(df["Department"].value_counts().to_string())
+    pprint(df["Department"].value_counts().to_string())
 
     section("8. Volumétrie par année (croissance)")
     annee = pd.to_datetime(df["Date_visite"]).dt.year
-    print(annee.value_counts().sort_index().to_string())
+    pprint(annee.value_counts().sort_index().to_string())
 
     # ------------------------------------------------------------------
     # Croisements clés (vérification des tendances attendues)
     # ------------------------------------------------------------------
     section("9. Avis par Profil (les Initiés sont-ils plus polarisés ?)")
     avis_profil = (pd.crosstab(df["Profil"], df["Avis"], normalize="index") * 100).round(1)
-    print(avis_profil.to_string())
+    pprint(avis_profil.to_string())
     fig, ax = plt.subplots(figsize=(6, 4))
     avis_profil[["Bien", "Moyen", "Mauvais"]].plot(kind="bar", ax=ax, color=["#2E7D32", "#F4B942", "#C62828"])
     ax.set_title("Répartition de l'Avis par Profil")
@@ -124,7 +154,7 @@ def main():
     section("10. Part de New York par Tranche d'âge")
     age_origine = (pd.crosstab(df["Tranche_age"], df["Origine"], normalize="index") * 100).round(1) \
         .reindex(["10-19", "20-29", "30-39", "40-49", "50-59", "Plus de 60"])
-    print(age_origine.to_string())
+    pprint(age_origine.to_string())
     fig, ax = plt.subplots(figsize=(6, 4))
     age_origine.plot(kind="bar", stacked=True, ax=ax, color=["#1F4E78", "#4A90D9", "#B0C4DE"])
     ax.set_title("Part d'Origine par Tranche d'âge")
@@ -136,7 +166,7 @@ def main():
     # 11. SCORE D'ASSIDUITE — identification des candidats Gold/Platinium
     # ==================================================================
     section("11. Score d'assiduité (candidats Gold / Platinium)")
-    print(
+    pprint(
         "Score simple, additif, basé sur des règles explicites (pas de modèle ML) :\n"
         "  +2 si Nb_visites == 'Régulier'      +1 si Nb_visites == '> 10 fois'\n"
         "  +2 si Profil == 'Initié'\n"
@@ -166,20 +196,20 @@ def main():
 
     df["candidat_fidelisation"] = df["score_assiduite"].apply(tier)
 
-    print("Distribution du score (0 à 8) :")
-    print(df["score_assiduite"].value_counts().sort_index().to_string())
+    pprint("Distribution du score (0 à 8) :")
+    pprint(df["score_assiduite"].value_counts().sort_index().to_string())
 
-    print("\nRépartition des candidats :")
+    pprint("\nRépartition des candidats :")
     rep = df["candidat_fidelisation"].value_counts()
     rep_pct = (rep / len(df) * 100).round(1)
-    print(pd.DataFrame({"Nb": rep, "Part_%": rep_pct}).to_string())
+    pprint(pd.DataFrame({"Nb": rep, "Part_%": rep_pct}).to_string())
 
     section("12. Où trouver les candidats Gold/Platinium ? (par Département)")
     par_dept = (
         df.groupby("Department")["candidat_fidelisation"]
         .value_counts(normalize=True).unstack().fillna(0) * 100
     ).round(1)
-    print(par_dept.to_string())
+    pprint(par_dept.to_string())
     fig, ax = plt.subplots(figsize=(7, 4))
     par_dept[["Candidat Gold", "Candidat Platinium"]].sort_values("Candidat Platinium").plot(
         kind="barh", stacked=True, ax=ax, color=["#FFD966", "#8C8C8C"]
@@ -193,14 +223,14 @@ def main():
         df.groupby("Origine")["candidat_fidelisation"]
         .value_counts(normalize=True).unstack().fillna(0) * 100
     ).round(1)
-    print(par_origine.to_string())
+    pprint(par_origine.to_string())
 
     section("14. Où trouver les candidats Gold/Platinium ? (par Tranche d'âge)")
     par_age = (
         df.groupby("Tranche_age")["candidat_fidelisation"]
         .value_counts(normalize=True).unstack().fillna(0) * 100
     ).round(1).reindex(["10-19", "20-29", "30-39", "40-49", "50-59", "Plus de 60"])
-    print(par_age.to_string())
+    pprint(par_age.to_string())
 
     section("15. Synthèse : top 3 segments (Département x Origine) les plus prometteurs")
     top_segments = (
@@ -212,7 +242,7 @@ def main():
     top_segments["taux_candidat"] = (top_segments["taux_candidat"] * 100).round(1)
     top_segments = top_segments[top_segments["nb_reponses"] >= 10]  # segments assez représentés
     top_segments = top_segments.sort_values("taux_candidat", ascending=False).head(10)
-    print(top_segments.to_string())
+    pprint(top_segments.to_string())
 
     fig, ax = plt.subplots(figsize=(7, 5))
     labels = [f"{d} — {o}" for d, o in top_segments.index]
@@ -221,7 +251,7 @@ def main():
     ax.set_title("Top 10 segments Département x Origine")
     savefig("04_top_segments.png")
 
-    print(
+    pprint(
         "\nCes segments constituent une première cible descriptive pour les offres Gold/Platimium\n"
         "(projetMET_Evt.xlsx). Une étape ultérieure (section 18.2 du prompt v0.4) pourra remplacer\n"
         "ce score par un modèle de classification basique (régression logistique / arbre de décision)\n"
@@ -239,17 +269,17 @@ def main():
     ]
     export_path = os.path.join(DATA_DIR, "candidats_gold_platinium.csv")
     candidats[export_cols].to_csv(export_path, index=False)
-    print(f"{len(candidats)} candidats exportés dans {export_path}")
-    print(f"  dont {(candidats['candidat_fidelisation'] == 'Candidat Platinium').sum()} Platinium")
-    print(f"  dont {(candidats['candidat_fidelisation'] == 'Candidat Gold').sum()} Gold")
-    print("\nAperçu des 10 meilleurs candidats :")
-    print(candidats[export_cols].head(10).to_string(index=False))
+    pprint(f"{len(candidats)} candidats exportés dans {export_path}")
+    pprint(f"  dont {(candidats['candidat_fidelisation'] == 'Candidat Platinium').sum()} Platinium")
+    pprint(f"  dont {(candidats['candidat_fidelisation'] == 'Candidat Gold').sum()} Gold")
+    pprint("\nAperçu des 10 meilleurs candidats :")
+    pprint(candidats[export_cols].head(10).to_string(index=False))
 
     # ==================================================================
     # 17. VALIDATION DE L'INTUITION — Initiés = accélérateurs d'activité / réputation ?
     # ==================================================================
     section("17. Les Initiés sont-ils des accélérateurs d'activité et de réputation ?")
-    print(
+    pprint(
         "Objectif : vérifier, sur les données existantes (avant tout moteur de recommandation),\n"
         "si le profil Initié concentre déjà des signaux d'activité et de contenu plus riches\n"
         "que Grand Public / Autre. C'est cette réalité observée qui justifie l'intuition\n"
@@ -266,21 +296,21 @@ def main():
         ["visite_frequente", "cite_artiste", "commentaire_long", "avis_polarise", "email_rempli"]
     ].mean() * 100
 
-    print("\nTaux (%) par profil — plus haut = plus 'actif' / plus de contenu généré :")
-    print(activite.round(1).to_string())
+    pprint("\nTaux (%) par profil — plus haut = plus 'actif' / plus de contenu généré :")
+    pprint(activite.round(1).to_string())
 
     ratio_initie_vs_gp = (activite.loc["Initié"] / activite.loc["Grand Public"]).round(2)
-    print("\nRatio Initié / Grand Public (>1 = l'intuition est confirmée sur cette variable) :")
-    print(ratio_initie_vs_gp.to_string())
+    pprint("\nRatio Initié / Grand Public (>1 = l'intuition est confirmée sur cette variable) :")
+    pprint(ratio_initie_vs_gp.to_string())
 
     confirmees = ratio_initie_vs_gp[ratio_initie_vs_gp > 1.05].index.tolist()
     non_confirmees = ratio_initie_vs_gp[ratio_initie_vs_gp <= 1.05].index.tolist()
-    print(f"\n=> Intuition CONFIRMÉE sur : {', '.join(confirmees)} "
+    pprint(f"\n=> Intuition CONFIRMÉE sur : {', '.join(confirmees)} "
           f"(l'Initié génère nettement plus de contenu/engagement sur ces variables).")
-    print(f"=> Intuition NON confirmée (ou nulle) sur : {', '.join(non_confirmees)} "
+    pprint(f"=> Intuition NON confirmée (ou nulle) sur : {', '.join(non_confirmees)} "
           "— cohérent avec le fait que, dans ce dataset, la fréquence de visite dépend surtout de "
           "l'Origine du visiteur (voir section 8), pas de son Profil.")
-    print(
+    pprint(
         "\nConclusion honnête : le profil Initié n'est pas 'un visiteur qui vient plus souvent' sur ce\n"
         "dataset, mais c'est bien 'un visiteur qui produit plus de contenu qualifié et engagé' (artiste\n"
         "cité, commentaire détaillé, avis tranché, email renseigné) — c'est ce second aspect que le\n"
@@ -300,7 +330,7 @@ def main():
     # 18. SIMULATION (HYPOTHESE) — effet projeté du moteur de recommandation
     # ==================================================================
     section("18. Simulation — effet POTENTIEL du futur moteur de recommandation (hypothèse)")
-    print(
+    pprint(
         "ATTENTION : ce qui suit est un SCENARIO, pas une mesure. Le moteur de recommandation\n"
         "n'existe pas encore et le survey ne contient aucune donnée 'avant/après'. Cette simulation\n"
         "sert uniquement à chiffrer l'ordre de grandeur d'un objectif à valider plus tard par un vrai\n"
@@ -323,21 +353,21 @@ def main():
         activite.loc["Initié", "cite_artiste"] - activite.loc["Grand Public", "cite_artiste"]
     ) / 100
 
-    print(f"\nHypothèse : le moteur convertit {taux_conversion_hypothese*100:.0f}% des "
+    pprint(f"\nHypothèse : le moteur convertit {taux_conversion_hypothese*100:.0f}% des "
           f"{n_standard} visiteurs 'Standard' vers un comportement proche de l'Initié\n"
           "(uniquement sur les dimensions où l'intuition est confirmée par les données, section 17).")
-    print(f"  Gain projeté d'emails opt-in (fidélisation)        : +{gain_email:.0f}")
-    print(f"  Gain projeté de commentaires longs/détaillés       : +{gain_commentaire_long:.0f} "
+    pprint(f"  Gain projeté d'emails opt-in (fidélisation)        : +{gain_email:.0f}")
+    pprint(f"  Gain projeté de commentaires longs/détaillés       : +{gain_commentaire_long:.0f} "
           "(proxy de contenu générateur de réputation/bouche-à-oreille)")
-    print(f"  Gain projeté de citations d'artistes précis         : +{gain_cite_artiste:.0f} "
+    pprint(f"  Gain projeté de citations d'artistes précis         : +{gain_cite_artiste:.0f} "
           "(proxy d'engagement culturel approfondi)")
-    print(
+    pprint(
         "\n=> Ordre de grandeur illustratif uniquement. À remplacer, une fois le moteur de recommandation\n"
         "   déployé (section 18.6 du prompt v0.4), par une mesure réelle : taux de retour à 6/12 mois des\n"
         "   visiteurs ayant reçu une recommandation personnalisée, comparé à un groupe témoin."
     )
 
-    print("\nFin de l'analyse.")
+    pprint("\nFin de l'analyse.")
 
 
 if __name__ == "__main__":

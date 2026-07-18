@@ -9,5 +9,4 @@ from utils import utils
 utils.render_offres_landing_page(
     page_title="Evènements",
     type_offre="Evènements",
-    niveau_cible="Platinium",
 )

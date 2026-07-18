@@ -10,6 +10,8 @@ Usage : python analyse_evt.py
 """
 
 import os
+import re
+import textwrap
 import pandas as pd
 
 
@@ -40,56 +42,84 @@ def section(title):
     print("=" * 70)
 
 
+def pprint(text, width=100):
+    """Comme print(), mais avec un retour à la ligne automatique pour les
+    paragraphes de texte trop longs (adapté à la largeur d'écran affichée
+    dans Streamlit). Les tableaux (lignes avec alignement par espaces
+    multiples, ex. df.to_string()) ne sont pas retouchés pour ne pas casser
+    leur mise en colonnes."""
+    out_lines = []
+    for line in str(text).split("\n"):
+        # Heuristique table vs prose : une vraie ligne de tableau a PLUSIEURS zones
+        # d'espaces multiples (une par séparation de colonne) ; un simple libellé
+        # aligné ("Colonnes             : ...") n'en a qu'une seule -> à retoucher.
+        multi_space_zones = len(re.findall(r"  +", line))
+        if len(line) > width and multi_space_zones <= 1:
+            prefix = ""
+            m = re.match(r"^(.*?:\s+)(.*)$", line)
+            if m and len(m.group(1)) < 40:
+                prefix, line = m.group(1), m.group(2)
+            wrapped = textwrap.fill(line, max(width - len(prefix), 20))
+            wrapped = "\n".join(
+                (prefix + wrapped.splitlines()[0] if i == 0 else " " * len(prefix) + l)
+                for i, l in enumerate(wrapped.splitlines())
+            )
+            out_lines.append(wrapped)
+        else:
+            out_lines.append(line)
+    print("\n".join(out_lines))
+
+
 def main():
     df = pd.read_excel(FILE_PATH)
     df.columns = df.columns.str.strip()
 
     section("1. Volumétrie générale")
-    print(f"Nombre d'offres      : {len(df)}")
-    print(f"Colonnes             : {list(df.columns)}")
+    pprint(f"Nombre d'offres      : {len(df)}")
+    pprint(f"Colonnes             : {list(df.columns)}")
 
     section("2. Répartition par Type")
-    print(df["Type"].value_counts().to_string())
+    pprint(df["Type"].value_counts().to_string())
 
     section("3. Répartition par Niveau_offre")
     if "Niveau_offre" in df.columns:
-        print(df["Niveau_offre"].value_counts().to_string())
+        pprint(df["Niveau_offre"].value_counts().to_string())
 
     section("4. Croisement Type x Niveau_offre")
     if "Niveau_offre" in df.columns:
-        print(pd.crosstab(df["Type"], df["Niveau_offre"]).to_string())
+        pprint(pd.crosstab(df["Type"], df["Niveau_offre"]).to_string())
 
     section("5. Répartition par Type Expo (Artiste / Culture)")
-    print(df["Type Expo"].value_counts().to_string())
+    pprint(df["Type Expo"].value_counts().to_string())
 
     section("6. Inscription (facultative / obligatoire)")
-    print(df["Inscription"].value_counts().to_string())
+    pprint(df["Inscription"].value_counts().to_string())
 
     section("7. Durée des Expositions Temporaires (en jours)")
     expo = df[df["Type"] == "Exposition temporaire"].copy()
     if not expo.empty:
         expo["duree_jours"] = (expo["date fin"] - expo["date début"]).dt.days
-        print(expo[["Thèmatique", "Niveau_offre", "duree_jours"]].to_string(index=False))
-        print(f"\nDurée moyenne  : {expo['duree_jours'].mean():.0f} jours")
-        print(f"Durée médiane  : {expo['duree_jours'].median():.0f} jours")
-        print(f"Durée min/max  : {expo['duree_jours'].min()} / {expo['duree_jours'].max()} jours")
+        pprint(expo[["Thèmatique", "Niveau_offre", "duree_jours"]].to_string(index=False))
+        pprint(f"\nDurée moyenne  : {expo['duree_jours'].mean():.0f} jours")
+        pprint(f"Durée médiane  : {expo['duree_jours'].median():.0f} jours")
+        pprint(f"Durée min/max  : {expo['duree_jours'].min()} / {expo['duree_jours'].max()} jours")
 
     section("8. Évènements ponctuels : répartition mensuelle")
     evt = df[df["Type"] == "Evènements"].copy()
     if not evt.empty:
         evt["mois"] = evt["date début"].dt.to_period("M")
-        print(evt[["Thèmatique", "Niveau_offre", "mois"]].sort_values("mois").to_string(index=False))
+        pprint(evt[["Thèmatique", "Niveau_offre", "mois"]].sort_values("mois").to_string(index=False))
 
     section("9. Fenêtre temporelle globale des offres")
-    print(f"Date début la plus ancienne : {df['date début'].min().date()}")
-    print(f"Date la plus lointaine (début ou fin) : "
+    pprint(f"Date début la plus ancienne : {df['date début'].min().date()}")
+    pprint(f"Date la plus lointaine (début ou fin) : "
           f"{max(df['date début'].max(), df['date fin'].max()).date()}")
 
     section("10. Liste complète triée par date de début")
     cols = [c for c in ["Type", "Niveau_offre", "date début", "date fin", "Type Expo", "Thèmatique"] if c in df.columns]
-    print(df[cols].sort_values("date début").to_string(index=False))
+    pprint(df[cols].sort_values("date début").to_string(index=False))
 
-    print("\nFin de l'analyse.")
+    pprint("\nFin de l'analyse.")
 
 
 if __name__ == "__main__":

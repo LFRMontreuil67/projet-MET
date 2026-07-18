@@ -51,6 +51,9 @@ survey_file = os.path.join(data_dir, "MET_Survey_v0_4.csv")
 if "survey_df" not in st.session_state:
     st.session_state.survey_df = utils.load_survey_csv(survey_file)
 
+if "ab_log_file" not in st.session_state:
+    st.session_state.ab_log_file = os.path.join(data_dir, "ab_test_log.csv")
+
 if "env_relative_dir" not in st.session_state:
     st.session_state.env_relative_dir = ENV_PATHS[env]
 
@@ -111,9 +114,14 @@ rencontre_pages = [
 admin_page = os.path.join(pages_dir, "admin.py")
 expo_landing_page = os.path.join(pages_dir, "expositions_temporaires.py")
 evt_landing_page = os.path.join(pages_dir, "evenements.py")
+executive_summary_page = os.path.join(pages_dir, "executive_summary.py")
 
 pg = st.navigation({
-    "Accueil": [st.Page(accueil_page, title="Accueil"), st.Page(admin_page, title="Admin")],
+    "Accueil": [
+        st.Page(accueil_page, title="Accueil"),
+        st.Page(executive_summary_page, title="Executive Summary"),
+        st.Page(admin_page, title="Admin"),
+    ],
     "Album": [st.Page(album_page, title="Toutes recherches")] + department_pages,
     "Nouvelles Acquisitions": acquisitions_pages,
     "Expositions Temporaires": [st.Page(expo_landing_page, title="Découvrir")] + expo_pages,

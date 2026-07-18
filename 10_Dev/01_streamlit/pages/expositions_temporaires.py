@@ -9,5 +9,4 @@ from utils import utils
 utils.render_offres_landing_page(
     page_title="Expositions Temporaires",
     type_offre="Exposition temporaire",
-    niveau_cible="Gold",
 )

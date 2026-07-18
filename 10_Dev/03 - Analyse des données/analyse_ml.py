@@ -25,6 +25,7 @@ Usage : python analyse_ml.py
 
 import os
 import re
+import textwrap
 from collections import Counter
 
 import numpy as np
@@ -59,12 +60,40 @@ def section(title):
     print("=" * 70)
 
 
+def pprint(text, width=100):
+    """Comme print(), mais avec un retour à la ligne automatique pour les
+    paragraphes de texte trop longs (adapté à la largeur d'écran affichée
+    dans Streamlit). Les tableaux (lignes avec alignement par espaces
+    multiples, ex. df.to_string()) ne sont pas retouchés pour ne pas casser
+    leur mise en colonnes."""
+    out_lines = []
+    for line in str(text).split("\n"):
+        # Heuristique table vs prose : une vraie ligne de tableau a PLUSIEURS zones
+        # d'espaces multiples (une par séparation de colonne) ; un simple libellé
+        # aligné ("Colonnes             : ...") n'en a qu'une seule -> à retoucher.
+        multi_space_zones = len(re.findall(r"  +", line))
+        if len(line) > width and multi_space_zones <= 1:
+            prefix = ""
+            m = re.match(r"^(.*?:\s+)(.*)$", line)
+            if m and len(m.group(1)) < 40:
+                prefix, line = m.group(1), m.group(2)
+            wrapped = textwrap.fill(line, max(width - len(prefix), 20))
+            wrapped = "\n".join(
+                (prefix + wrapped.splitlines()[0] if i == 0 else " " * len(prefix) + l)
+                for i, l in enumerate(wrapped.splitlines())
+            )
+            out_lines.append(wrapped)
+        else:
+            out_lines.append(line)
+    print("\n".join(out_lines))
+
+
 def savefig(name):
     path = os.path.join(FIG_DIR, name)
     plt.tight_layout()
     plt.savefig(path, dpi=110)
     plt.close()
-    print(f"[graphique enregistré] {path}")
+    print(f"[graphique enregistré] {path}")  # jamais pprint() : admin.py parse cette ligne telle quelle
 
 
 # ============================================================================
@@ -408,7 +437,7 @@ def build_tfidf_matrix(documents, max_features=500):
 
 def main():
     section("0. Pourquoi ces méthodes de Machine Learning ?")
-    print(
+    pprint(
         "Choix volontairement basiques (cf. prompt v0.4, section 18) — chaque méthode est choisie\n"
         "pour rester interprétable et adaptée à un volume de données modeste (1176 lignes) :\n\n"
         "- Régression logistique (prédire l'Avis) : modèle linéaire, coefficients directement\n"
@@ -452,15 +481,15 @@ def main():
 
     acc = accuracy_manual(y_test.to_numpy(), y_pred)
     baseline = y_avis.value_counts(normalize=True).max()
-    print(f"Accuracy (test) : {acc:.2%}  (baseline classe majoritaire : {baseline:.2%})")
-    print("Features utilisées : Profil + Département + Origine + Objet de visite + Type d'exposition.")
+    pprint(f"Accuracy (test) : {acc:.2%}  (baseline classe majoritaire : {baseline:.2%})")
+    pprint("Features utilisées : Profil + Département + Origine + Objet de visite + Type d'exposition.")
 
     labels_avis = sorted(y_avis.unique())
     report = classification_report_manual(y_test.to_numpy(), y_pred, labels_avis)
-    print("\nRapport par classe (plus parlant que l'accuracy globale sous déséquilibre de classes) :")
-    print(report.round(3).to_string())
+    pprint("\nRapport par classe (plus parlant que l'accuracy globale sous déséquilibre de classes) :")
+    pprint(report.round(3).to_string())
     f1_macro = report["f1"].mean()
-    print(f"\nF1-score macro : {f1_macro:.3f} — indicateur clé pour un multi-classes déséquilibré.")
+    pprint(f"\nF1-score macro : {f1_macro:.3f} — indicateur clé pour un multi-classes déséquilibré.")
 
     cm = confusion_matrix_manual(y_test.to_numpy(), y_pred, labels_avis)
     fig, ax = plt.subplots(figsize=(5, 4))
@@ -489,24 +518,24 @@ def main():
 
     acc = accuracy_manual(y_test.to_numpy(), y_pred)
     baseline = 1 - y_initie.mean()
-    print(f"Accuracy (test) : {acc:.2%}  (baseline 'toujours non-Initié' : {baseline:.2%})")
-    print("Features utilisées : Avis + Département + Origine + Objet de visite + Type d'exposition.")
+    pprint(f"Accuracy (test) : {acc:.2%}  (baseline 'toujours non-Initié' : {baseline:.2%})")
+    pprint("Features utilisées : Avis + Département + Origine + Objet de visite + Type d'exposition.")
 
     report = classification_report_manual(y_test.to_numpy(), y_pred, [0, 1])
     report.index = ["Non-Initié", "Initié"]
-    print("\nRapport par classe :")
-    print(report.round(3).to_string())
+    pprint("\nRapport par classe :")
+    pprint(report.round(3).to_string())
 
     auc = roc_auc_manual(y_test.to_numpy(), y_proba)
-    print(f"\nROC-AUC : {auc:.3f}  — indicateur standard pour une classification binaire "
+    pprint(f"\nROC-AUC : {auc:.3f}  — indicateur standard pour une classification binaire "
           "(0.5 = aléatoire, 1.0 = parfait).")
 
-    print("\nRègles de l'arbre (2 premiers niveaux) :")
-    print(clf_initie.rules_text(max_depth_display=2))
+    pprint("\nRègles de l'arbre (2 premiers niveaux) :")
+    pprint(clf_initie.rules_text(max_depth_display=2))
 
     top_importances = clf_initie.feature_importances_.sort_values(ascending=False).head(10)
-    print("\nTop 10 variables les plus discriminantes :")
-    print(top_importances.round(3).to_string())
+    pprint("\nTop 10 variables les plus discriminantes :")
+    pprint(top_importances.round(3).to_string())
 
     fig, ax = plt.subplots(figsize=(7, 5))
     top_importances.sort_values().plot(kind="barh", ax=ax, color="#1F4E78")
@@ -518,7 +547,7 @@ def main():
     # 18.4 — Clustering K-means (maison)
     # ==================================================================
     section("18.4 — K-means (maison) : segmentation des visiteurs (k=3)")
-    print("Features de clustering : Département + Objet de visite + Avis (encodés).")
+    pprint("Features de clustering : Département + Objet de visite + Avis (encodés).")
     cluster_features = pd.concat([dept_origine_objet, avis_dummies], axis=1).astype(float)
     cluster_features_norm = (cluster_features - cluster_features.mean()) / cluster_features.std()
     Xc = cluster_features_norm.to_numpy()
@@ -527,16 +556,16 @@ def main():
     df["cluster"] = kmeans.fit_predict(Xc)
 
     sil_score = silhouette_score_manual(Xc, df["cluster"].to_numpy())
-    print(f"Inertie : {kmeans.inertia_:.1f} — plus bas = clusters plus compacts.")
-    print(f"Silhouette score : {sil_score:.3f} — indicateur standard de clustering "
+    pprint(f"Inertie : {kmeans.inertia_:.1f} — plus bas = clusters plus compacts.")
+    pprint(f"Silhouette score : {sil_score:.3f} — indicateur standard de clustering "
           "(entre -1 et 1 ; proche de 0 = clusters qui se chevauchent).")
 
-    print("\nTaille des clusters :")
-    print(df["cluster"].value_counts().sort_index().to_string())
+    pprint("\nTaille des clusters :")
+    pprint(df["cluster"].value_counts().sort_index().to_string())
 
     comp = (pd.crosstab(df["cluster"], df["Profil"], normalize="index") * 100).round(1)
-    print("\nComparaison Cluster x Profil réel (%, par ligne) :")
-    print(comp.to_string())
+    pprint("\nComparaison Cluster x Profil réel (%, par ligne) :")
+    pprint(comp.to_string())
 
     fig, ax = plt.subplots(figsize=(6, 4))
     comp.plot(kind="bar", stacked=True, ax=ax, color=["#F4B942", "#1F4E78", "#8C8C8C"])
@@ -547,18 +576,18 @@ def main():
 
     comp_objet = (pd.crosstab(df["cluster"], df["Objet_visite"], normalize="index") * 100).round(1)
     profil_dominant = comp.idxmax(axis=1)
-    print("\nProfil dominant par cluster :")
-    print(profil_dominant.to_string())
+    pprint("\nProfil dominant par cluster :")
+    pprint(profil_dominant.to_string())
     if profil_dominant.nunique() == 1:
-        print(
+        pprint(
             "\nConstat honnête : les 3 clusters ont le même profil dominant. En creusant "
             "(comparaison avec Objet_visite ci-dessous), le clustering se structure en réalité "
             "autour de l'Objet de la visite, qui domine la distance euclidienne calculée sur des "
             "variables one-hot — limite connue de K-means sur données catégorielles. La "
             "classification supervisée (18.2b) reste le bon outil pour identifier les Initiés."
         )
-        print("\nComparaison Cluster x Objet de visite (%, par ligne) :")
-        print(comp_objet.to_string())
+        pprint("\nComparaison Cluster x Objet de visite (%, par ligne) :")
+        pprint(comp_objet.to_string())
 
     # ==================================================================
     # 18.3 — TF-IDF maison : mots-clés par département
@@ -572,7 +601,7 @@ def main():
         mean_tfidf = tfidf_matrix[mask].mean(axis=0)
         top_idx = mean_tfidf.argsort()[::-1][:8]
         top_words_by_dept[dept] = list(terms[top_idx])
-        print(f"{dept:22s} : {', '.join(terms[top_idx])}")
+        pprint(f"{dept:22s} : {', '.join(terms[top_idx])}")
 
     dept_example = "Asian Art" if "Asian Art" in top_words_by_dept else list(top_words_by_dept)[0]
     mask = (df["Department"] == dept_example).to_numpy()
@@ -588,7 +617,7 @@ def main():
     # ==================================================================
     section("18.5 — Co-occurrences Département x Type d'exposition")
     cross = pd.crosstab(df["Department"], df["Type_exposition"])
-    print(cross.to_string())
+    pprint(cross.to_string())
 
     fig, ax = plt.subplots(figsize=(7, 5))
     im = ax.imshow(cross.values, cmap="Blues", aspect="auto")
@@ -603,9 +632,9 @@ def main():
 
     section("Récapitulatif des graphiques générés")
     for f in sorted(os.listdir(FIG_DIR)):
-        print(f" - {os.path.join(FIG_DIR, f)}")
+        pprint(f" - {os.path.join(FIG_DIR, f)}")
 
-    print("\nFin de l'analyse ML.")
+    pprint("\nFin de l'analyse ML.")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ Usage : python analyse_metobjects.py
 """
 
 import os
+import re
+import textwrap
 import pandas as pd
 
 
@@ -39,70 +41,98 @@ def section(title):
     print("=" * 70)
 
 
+def pprint(text, width=100):
+    """Comme print(), mais avec un retour à la ligne automatique pour les
+    paragraphes de texte trop longs (adapté à la largeur d'écran affichée
+    dans Streamlit). Les tableaux (lignes avec alignement par espaces
+    multiples, ex. df.to_string()) ne sont pas retouchés pour ne pas casser
+    leur mise en colonnes."""
+    out_lines = []
+    for line in str(text).split("\n"):
+        # Heuristique table vs prose : une vraie ligne de tableau a PLUSIEURS zones
+        # d'espaces multiples (une par séparation de colonne) ; un simple libellé
+        # aligné ("Colonnes             : ...") n'en a qu'une seule -> à retoucher.
+        multi_space_zones = len(re.findall(r"  +", line))
+        if len(line) > width and multi_space_zones <= 1:
+            prefix = ""
+            m = re.match(r"^(.*?:\s+)(.*)$", line)
+            if m and len(m.group(1)) < 40:
+                prefix, line = m.group(1), m.group(2)
+            wrapped = textwrap.fill(line, max(width - len(prefix), 20))
+            wrapped = "\n".join(
+                (prefix + wrapped.splitlines()[0] if i == 0 else " " * len(prefix) + l)
+                for i, l in enumerate(wrapped.splitlines())
+            )
+            out_lines.append(wrapped)
+        else:
+            out_lines.append(line)
+    print("\n".join(out_lines))
+
+
 def main():
     df = pd.read_excel(FILE_PATH)
 
     section("1. Volumétrie générale")
-    print(f"Nombre d'œuvres      : {len(df)}")
-    print(f"Nombre de colonnes   : {df.shape[1]}")
-    print(f"Colonnes             : {list(df.columns)}")
+    pprint(f"Nombre d'œuvres      : {len(df)}")
+    pprint(f"Nombre de colonnes   : {df.shape[1]}")
+    pprint(f"Colonnes             : {list(df.columns)}")
 
     section("2. Taux de complétude (valeurs manquantes)")
     completude = (1 - df.isna().mean()).sort_values(ascending=False) * 100
-    print(completude.round(1).to_string())
+    pprint(completude.round(1).to_string())
 
     section("3. Répartition par Département")
     dept_counts = df["Department"].value_counts()
     dept_pct = (dept_counts / len(df) * 100).round(1)
-    print(pd.DataFrame({"Nb_oeuvres": dept_counts, "Part_%": dept_pct}).to_string())
+    pprint(pd.DataFrame({"Nb_oeuvres": dept_counts, "Part_%": dept_pct}).to_string())
 
     section("4. Œuvres mises en avant (Is_Highlight)")
     global_rate = df["Is_Highlight"].mean() * 100
-    print(f"Taux global Is_Highlight = VRAI : {global_rate:.1f}%")
+    pprint(f"Taux global Is_Highlight = VRAI : {global_rate:.1f}%")
     by_dept = df.groupby("Department")["Is_Highlight"].mean().sort_values(ascending=False) * 100
-    print("\nTaux Is_Highlight par département :")
-    print(by_dept.round(1).to_string())
+    pprint("\nTaux Is_Highlight par département :")
+    pprint(by_dept.round(1).to_string())
 
     section("5. Domaine public (Is Public Domain)")
     if "Is Public Domain" in df.columns:
         pd_rate = df["Is Public Domain"].mean() * 100
-        print(f"Taux global 'Is Public Domain' = VRAI : {pd_rate:.1f}%")
+        pprint(f"Taux global 'Is Public Domain' = VRAI : {pd_rate:.1f}%")
 
     section("6. Artistes")
     generic = {"unknown", "unidentified", "unidentified artist(s)", "various artists", "anonymous"}
     with_artist = df.dropna(subset=["Artist_Name"]).copy()
     with_artist["artist_clean"] = with_artist["Artist_Name"].astype(str).str.strip()
     real_artists = with_artist[~with_artist["artist_clean"].str.lower().isin(generic)]
-    print(f"Œuvres sans artiste renseigné      : {df['Artist_Name'].isna().sum()} ({df['Artist_Name'].isna().mean()*100:.1f}%)")
-    print(f"Artistes distincts (hors génériques) : {real_artists['artist_clean'].nunique()}")
-    print("\nTop 10 artistes les plus représentés (hors génériques) :")
-    print(real_artists["artist_clean"].value_counts().head(10).to_string())
+    pprint(f"Œuvres sans artiste renseigné      : {df['Artist_Name'].isna().sum()} ({df['Artist_Name'].isna().mean()*100:.1f}%)")
+    pprint(f"Artistes distincts (hors génériques) : {real_artists['artist_clean'].nunique()}")
+    pprint("\nTop 10 artistes les plus représentés (hors génériques) :")
+    pprint(real_artists["artist_clean"].value_counts().head(10).to_string())
 
     section("7. Classification (Class_level_ 1)")
     if "Class_level_ 1" in df.columns:
-        print(df["Class_level_ 1"].value_counts().head(10).to_string())
+        pprint(df["Class_level_ 1"].value_counts().head(10).to_string())
 
     section("8. Culture")
     if "Culture" in df.columns:
-        print(f"Cultures distinctes : {df['Culture'].nunique()}")
-        print("\nTop 10 cultures les plus représentées :")
-        print(df["Culture"].value_counts().head(10).to_string())
+        pprint(f"Cultures distinctes : {df['Culture'].nunique()}")
+        pprint("\nTop 10 cultures les plus représentées :")
+        pprint(df["Culture"].value_counts().head(10).to_string())
 
     section("9. Année d'acquisition (Acquisition_Year)")
     if "Acquisition_Year" in df.columns:
         acq = df["Acquisition_Year"].dropna()
-        print(f"Min : {acq.min():.0f}   Max : {acq.max():.0f}   Médiane : {acq.median():.0f}")
+        pprint(f"Min : {acq.min():.0f}   Max : {acq.max():.0f}   Médiane : {acq.median():.0f}")
         decade = (acq // 10 * 10).astype(int)
-        print("\nRépartition par décennie d'acquisition (top 10) :")
-        print(decade.value_counts().sort_index(ascending=False).head(10).to_string())
+        pprint("\nRépartition par décennie d'acquisition (top 10) :")
+        pprint(decade.value_counts().sort_index(ascending=False).head(10).to_string())
 
     section("10. Pays d'origine des œuvres (Piece_Country)")
     if "Piece_Country" in df.columns:
-        print(f"Taux de complétude : {(1 - df['Piece_Country'].isna().mean())*100:.1f}%")
-        print("\nTop 10 pays :")
-        print(df["Piece_Country"].value_counts().head(10).to_string())
+        pprint(f"Taux de complétude : {(1 - df['Piece_Country'].isna().mean())*100:.1f}%")
+        pprint("\nTop 10 pays :")
+        pprint(df["Piece_Country"].value_counts().head(10).to_string())
 
-    print("\nFin de l'analyse.")
+    pprint("\nFin de l'analyse.")
 
 
 if __name__ == "__main__":
