@@ -40,7 +40,10 @@ def lancer_et_afficher(script_path, timeout=180):
         return
 
     with st.spinner("Analyse en cours..."):
-        result = subprocess.run([sys.executable, script_path], capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            [sys.executable, script_path], capture_output=True, timeout=timeout,
+            encoding="utf-8", errors="replace",
+        )
 
     if result.returncode != 0:
         st.error("Le script a rencontré une erreur :")

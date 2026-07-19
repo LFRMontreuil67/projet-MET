@@ -115,12 +115,14 @@ admin_page = os.path.join(pages_dir, "admin.py")
 expo_landing_page = os.path.join(pages_dir, "expositions_temporaires.py")
 evt_landing_page = os.path.join(pages_dir, "evenements.py")
 executive_summary_page = os.path.join(pages_dir, "executive_summary.py")
+procedures_exploitation_page = os.path.join(pages_dir, "procedures_exploitation.py")
 
 pg = st.navigation({
     "Accueil": [
         st.Page(accueil_page, title="Accueil"),
         st.Page(executive_summary_page, title="Executive Summary"),
         st.Page(admin_page, title="Admin"),
+        st.Page(procedures_exploitation_page, title="Procédures d'exploitation"),
     ],
     "Album": [st.Page(album_page, title="Toutes recherches")] + department_pages,
     "Nouvelles Acquisitions": acquisitions_pages,

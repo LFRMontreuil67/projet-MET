@@ -14,12 +14,15 @@ confondre avec de vraies données de production.
 Logique de simulation du clic (par souci de réalisme minimal) :
   - Le clic simulé est tiré selon une distribution qui dépend du VRAI Profil
     déclaré du visiteur dans le Survey (Initié -> davantage Platinium, etc.).
-  - Pour le groupe A/B 'Modèle' uniquement, si la proposition mise en avant
-    par le modèle correspond à la préférence naturelle du visiteur, sa
-    probabilité de la choisir est légèrement renforcée (effet de recommandation
-    personnalisée pertinente) — pas pour le groupe 'Témoin', dont la
-    proposition est neutre par construction. C'est ce qui crée un écart
-    observable entre les 2 groupes, à des fins de démonstration.
+  - Groupe A/B 'Modèle' : la proposition vient du modèle ML (arbre de décision).
+    Si elle correspond à la préférence naturelle du visiteur, sa probabilité de
+    la choisir est légèrement renforcée (effet de recommandation personnalisée
+    pertinente).
+  - Groupe A/B 'Témoin' : la proposition vient d'un score par RÈGLES MÉTIER que
+    nous avons définies (non-ML, voir rule_based_proposal), sans renforcement.
+    Le test A/B compare ainsi 'notre modèle ML' à 'nos règles métier', et non
+    'notre modèle' à 'du hasard' — c'est ce qui crée un écart observable entre
+    les 2 groupes, à des fins de démonstration.
 
 Usage : python simulate_ab_test_traffic.py [n_interactions] [seed]
 Exemple : python simulate_ab_test_traffic.py 60 1
@@ -32,6 +35,12 @@ import hashlib
 
 import numpy as np
 import pandas as pd
+
+# Force l'UTF-8 en sortie, quel que soit l'encodage par défaut de la console
+# (corrige un plantage Windows/cp1252 si un caractère spécial est affiché).
+if sys.stdout.encoding is None or sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 
 def find_project_root(start_path, marker="09_Data"):
@@ -166,9 +175,22 @@ def assign_ab_group(email):
     return "Modèle" if int(h[-1], 16) % 2 == 0 else "Témoin"
 
 
-def neutral_proposal(email):
-    h = hashlib.md5(("temoin_" + email.strip().lower()).encode()).hexdigest()
-    return ["Newsletter", "Gold", "Platinium"][int(h[:2], 16) % 3]
+def rule_based_proposal(row):
+    """Même score par règles métier (non-ML) que utils.py — voir ce fichier
+    pour le détail. Reproduit ici pour que la simulation reste cohérente avec
+    ce que fait réellement l'application."""
+    score = 0
+    score += 2 if row.get("Nb_visites") == "Régulier" else 1 if row.get("Nb_visites") == "> 10 fois" else 0
+    score += 2 if row.get("Profil") == "Initié" else 0
+    score += 1 if row.get("Venu_pour_artiste") == "Yes" else 0
+    score += 1 if row.get("Decouvert_artiste") == "Yes" else 0
+    score += 1 if row.get("Longueur_commentaire") == "Long" else 0
+    score += 1 if row.get("Email", "") != "" else 0
+    if score >= 5:
+        return "Platinium"
+    elif score >= 3:
+        return "Gold"
+    return "Newsletter"
 
 
 # ----------------------------------------------------------------------------
@@ -248,7 +270,7 @@ def main():
         else:
             recommande_modele = "Newsletter"
 
-        proposition_affichee = recommande_modele if groupe == "Modèle" else neutral_proposal(email)
+        proposition_affichee = recommande_modele if groupe == "Modèle" else rule_based_proposal(row)
         choix = simulate_click(row["Profil"], proposition_affichee, groupe, rng)
 
         log_interaction(LOG_PATH, email, groupe, proba, proposition_affichee, choix, row)

@@ -1,24 +1,20 @@
 """
-Analyses Machine Learning (basiques) + graphiques — MET_Survey_v0_4.csv
+Analyses Machine Learning — MET_Survey_v0_4.csv
 ============================================================================
-Version SANS scikit-learn ni scipy : tous les algorithmes (régression
-logistique, arbre de décision, K-means, TF-IDF) et toutes les métriques sont
-réimplémentés à la main en pandas/numpy pur.
+Évalue plusieurs modèles simples et interprétables (pas de deep learning, pas
+de modèle « boîte noire ») pour identifier lequel est le plus adapté à
+l'objectif métier : repérer les visiteurs assidus pour le moteur de
+recommandation.
 
-Pourquoi cette version : scikit-learn dépend de scipy, dont certains fichiers
-compilés (.pyd) peuvent être bloqués par des politiques de sécurité Windows
-(Smart App Control) sur certaines machines, sans solution simple côté Python.
-Éviter ces dépendances élimine complètement le problème.
-
-Reprend les 4 briques ML actées dans le prompt v0.4 (section 18), volontairement
-simples et interprétables (pas de deep learning) :
-
-  18.2 Classification supervisée : régression logistique (Avis, softmax +
-       descente de gradient) + arbre de décision (Profil Initié vs Non-Initié,
-       CART maison avec impureté de Gini)
-  18.3 NLP basique : TF-IDF (calculé à la main) pour les mots-clés par département
-  18.4 Clustering K-means (maison) : segmentation des visiteurs
-  18.5 Extras : co-occurrences Département x Type d'exposition
+Plan de cette analyse :
+  0. Évaluation des modèles ML adaptés et justification du choix
+  1. Classification supervisée
+     1.1 Prédire l'Avis (régression logistique)
+     1.2 Prédire le profil Initié (arbre de décision) — modèle retenu
+  2. Segmentation des visiteurs (K-means)
+  3. Mots-clés par département (TF-IDF)
+  4. Co-occurrences Département x Type d'exposition
+  5. Récapitulatif des graphiques générés
 
 Usage : python analyse_ml.py
 """
@@ -33,6 +29,13 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+import sys
+# Force l'UTF-8 en sortie, quel que soit l'encodage par défaut de la console
+# (corrige un plantage Windows/cp1252 si un caractère spécial est affiché).
+if sys.stdout.encoding is None or sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 
 def find_project_root(start_path, marker="09_Data"):
@@ -163,8 +166,8 @@ def roc_auc_manual(y_true_binary, y_score):
 
 
 def silhouette_score_manual(X, labels, sample_cap=1200):
-    """Silhouette score maison (sous-échantillonné si besoin pour rester rapide
-    en pandas/numpy pur, sans scipy.spatial)."""
+    """Silhouette score : mesure la qualité d'un clustering (sous-échantillonné
+    si besoin pour rester rapide sur un grand volume)."""
     X = np.asarray(X, dtype=float)
     n = X.shape[0]
     if n > sample_cap:
@@ -198,7 +201,9 @@ def silhouette_score_manual(X, labels, sample_cap=1200):
 
 
 # ============================================================================
-# Régression logistique multiclasse (softmax) — descente de gradient, numpy pur
+# Régression logistique multi-classes — chaque catégorie reçoit un score, converti
+# en probabilité (méthode softmax) de sorte que les probabilités des 3 classes
+# (Bien/Moyen/Mauvais) somment à 100% ; ajustement par descente de gradient.
 # ============================================================================
 
 class LogisticRegressionSoftmax:
@@ -253,7 +258,8 @@ class LogisticRegressionSoftmax:
 
 
 # ============================================================================
-# Arbre de décision binaire (CART maison, impureté de Gini) — features 0/1
+# Arbre de décision binaire : découpe successivement les visiteurs selon la
+# question la plus discriminante à chaque étape (méthode CART, impureté de Gini)
 # ============================================================================
 
 class DecisionTreeBinaryManual:
@@ -347,7 +353,7 @@ class DecisionTreeBinaryManual:
 
 
 # ============================================================================
-# K-means maison (numpy pur)
+# K-means : regroupe les visiteurs en 3 profils similaires
 # ============================================================================
 
 class KMeansManual:
@@ -390,7 +396,9 @@ class KMeansManual:
 
 
 # ============================================================================
-# TF-IDF maison (numpy/pandas pur, pas de sklearn.feature_extraction)
+# TF-IDF : pondère chaque mot d'un commentaire selon sa fréquence dans ce
+# commentaire et sa rareté dans l'ensemble des commentaires (fait ressortir les
+# mots caractéristiques plutôt que les mots les plus fréquents en général)
 # ============================================================================
 
 STOPWORDS = {
@@ -436,25 +444,59 @@ def build_tfidf_matrix(documents, max_features=500):
 # ============================================================================
 
 def main():
-    section("0. Pourquoi ces méthodes de Machine Learning ?")
-    pprint(
-        "Choix volontairement basiques (cf. prompt v0.4, section 18) — chaque méthode est choisie\n"
-        "pour rester interprétable et adaptée à un volume de données modeste (1176 lignes) :\n\n"
-        "- Régression logistique (prédire l'Avis) : modèle linéaire, coefficients directement\n"
-        "  interprétables, standard pour une cible catégorielle à faible nombre de classes.\n\n"
-        "- Arbre de décision (prédire Initié vs Non-Initié) : gère naturellement les variables\n"
-        "  catégorielles sans encodage complexe, et produit des règles lisibles, utiles pour\n"
-        "  expliquer une décision marketing à un non-technicien.\n\n"
-        "- K-means (segmentation) : l'algorithme de clustering le plus simple et le plus enseigné ;\n"
-        "  ses limites sur données catégorielles sont volontairement montrées plutôt que masquées.\n\n"
-        "- TF-IDF (mots-clés par département) : représentation de texte la plus simple qui existe,\n"
-        "  suffisante pour extraire des mots-clés — pas besoin d'embeddings ni de deep learning.\n\n"
-        "NOTE TECHNIQUE : cette version n'utilise ni scikit-learn ni scipy (tout est réimplémenté\n"
-        "en pandas/numpy pur) pour éviter un blocage de sécurité Windows (Smart App Control) "
-        "rencontré sur certaines machines avec les fichiers compilés de scipy."
-    )
-
     df = pd.read_csv(FILE_PATH, keep_default_na=False)
+
+    section("0. Évaluation des modèles ML adaptés et justification du choix")
+    pprint(
+        f"4 approches ont été évaluées sur ce jeu de données ({len(df)} lignes), pour identifier "
+        "celle qui répond le mieux à l'objectif métier : repérer les visiteurs assidus pour le "
+        "moteur de recommandation du site."
+    )
+    pprint(
+        "\n[MODÈLE RETENU EN PRODUCTION] : l'arbre de décision (section 1.2), qui prédit la "
+        "probabilité qu'un visiteur soit un profil 'Initié' à partir de son comportement observé. "
+        "C'est celui qui obtient le signal le plus net et le plus exploitable des 4 approches "
+        "testées — c'est lui qui alimente aujourd'hui les propositions Newsletter/Gold/Platinium."
+    )
+    print()
+    pprint(
+        "- Régression logistique (prédire l'Avis) — évaluée, NON retenue pour le moteur en "
+        "production : modèle simple, chaque coefficient s'interprète directement, adapté à une "
+        "cible à plusieurs catégories. Non retenue ici car le signal obtenu sur l'Avis reste "
+        "trop faible pour être exploité de façon fiable (voir section 1.1)."
+    )
+    print()
+    pprint(
+        "- Arbre de décision (prédire Initié vs Non-Initié) — [RETENU] : gère naturellement les "
+        "variables catégorielles sans transformation complexe, et produit des règles lisibles "
+        "('si l'avis est mauvais et le département est Photographs, alors...'), faciles à "
+        "expliquer à un non-technicien. C'est le modèle qui obtient le signal le plus exploitable "
+        "(voir section 1.2)."
+    )
+    print()
+    pprint(
+        "- K-means (segmentation en 3 groupes de visiteurs) — évalué, NON retenu : algorithme de "
+        "regroupement simple et couramment enseigné. Non retenu pour identifier les visiteurs "
+        "assidus : les groupes obtenus se structurent surtout autour de l'Objet de la visite "
+        "plutôt que du Profil réel (voir section 2) — l'arbre de décision ci-dessus reste l'outil "
+        "retenu pour cet objectif."
+    )
+    print()
+    pprint(
+        "- TF-IDF (mots-clés par département) — évalué, NON retenu comme modèle prédictif : "
+        "c'est un outil descriptif (il fait ressortir les mots caractéristiques d'un ensemble de "
+        "commentaires), pas un modèle de prédiction. Il vient en complément du moteur de "
+        "recommandation (pour suggérer des œuvres pertinentes), pas en remplacement de l'arbre "
+        "de décision."
+    )
+    print()
+    pprint(
+        f"Remarque sur le volume de données : cette évaluation portait initialement sur 1176 "
+        f"lignes ; elle est refaite ici sur {len(df)} lignes. Les résultats restent du même ordre "
+        "de grandeur (voir chiffres aux sections 1.1/1.2/2) : le volume plus important stabilise "
+        "l'estimation, mais ne change pas la conclusion — l'arbre de décision reste le modèle le "
+        "plus adapté."
+    )
 
     # Encodage des variables catégorielles utilisées comme features (dummies 0/1)
     dept_origine_objet = pd.get_dummies(
@@ -469,9 +511,14 @@ def main():
     X_initie = pd.concat([dept_origine_objet, avis_dummies], axis=1)
 
     # ==================================================================
-    # 18.2a — Régression logistique : prédire l'Avis
+    # 1 — Classification supervisée
     # ==================================================================
-    section("18.2a — Régression logistique (softmax, maison) : prédire l'Avis")
+    section("1. Classification supervisée")
+
+    # ==================================================================
+    # 1.1 — Régression logistique : prédire l'Avis
+    # ==================================================================
+    section("1.1 — Régression logistique : prédire l'Avis (évaluée, non retenue)")
     y_avis = df["Avis"]
     X_train, X_test, y_train, y_test = train_test_split_stratified(X_avis, y_avis, test_size=0.25, seed=42)
 
@@ -505,9 +552,9 @@ def main():
     savefig("01_confusion_avis.png")
 
     # ==================================================================
-    # 18.2b — Arbre de décision : prédire Initié vs Non-Initié
+    # 1.2 — Arbre de décision : prédire Initié vs Non-Initié — MODÈLE RETENU
     # ==================================================================
-    section("18.2b — Arbre de décision (CART maison) : prédire Initié vs Non-Initié")
+    section("1.2 — Arbre de décision : prédire Initié vs Non-Initié — [MODÈLE RETENU]")
     y_initie = (df["Profil"] == "Initié").astype(int)
     X_train, X_test, y_train, y_test = train_test_split_stratified(X_initie, y_initie, test_size=0.25, seed=42)
 
@@ -544,9 +591,9 @@ def main():
     savefig("02_importance_variables_initie.png")
 
     # ==================================================================
-    # 18.4 — Clustering K-means (maison)
+    # 2 — Clustering K-means (évalué, non retenu)
     # ==================================================================
-    section("18.4 — K-means (maison) : segmentation des visiteurs (k=3)")
+    section("2 — K-means : segmentation des visiteurs (k=3) (évalué, non retenu)")
     pprint("Features de clustering : Département + Objet de visite + Avis (encodés).")
     cluster_features = pd.concat([dept_origine_objet, avis_dummies], axis=1).astype(float)
     cluster_features_norm = (cluster_features - cluster_features.mean()) / cluster_features.std()
@@ -584,15 +631,15 @@ def main():
             "(comparaison avec Objet_visite ci-dessous), le clustering se structure en réalité "
             "autour de l'Objet de la visite, qui domine la distance euclidienne calculée sur des "
             "variables one-hot — limite connue de K-means sur données catégorielles. La "
-            "classification supervisée (18.2b) reste le bon outil pour identifier les Initiés."
+            "classification supervisée (section 1.2) reste le bon outil pour identifier les Initiés."
         )
         pprint("\nComparaison Cluster x Objet de visite (%, par ligne) :")
         pprint(comp_objet.to_string())
 
     # ==================================================================
-    # 18.3 — TF-IDF maison : mots-clés par département
+    # 3 — TF-IDF : mots-clés par département (outil descriptif, pas prédictif)
     # ==================================================================
-    section("18.3 — TF-IDF (maison) : mots-clés les plus caractéristiques par département")
+    section("3 — TF-IDF : mots-clés les plus caractéristiques par département")
     tfidf_matrix, terms = build_tfidf_matrix(df["Commentaire"].tolist(), max_features=500)
 
     top_words_by_dept = {}
@@ -613,9 +660,9 @@ def main():
     savefig("04_tfidf_top_mots.png")
 
     # ==================================================================
-    # 18.5 — Co-occurrences Département x Type d'exposition
+    # 4 — Co-occurrences Département x Type d'exposition
     # ==================================================================
-    section("18.5 — Co-occurrences Département x Type d'exposition")
+    section("4 — Co-occurrences Département x Type d'exposition")
     cross = pd.crosstab(df["Department"], df["Type_exposition"])
     pprint(cross.to_string())
 
@@ -630,7 +677,7 @@ def main():
     fig.colorbar(im, ax=ax, shrink=0.8)
     savefig("05_cooccurrence_dept_expo.png")
 
-    section("Récapitulatif des graphiques générés")
+    section("5 — Récapitulatif des graphiques générés")
     for f in sorted(os.listdir(FIG_DIR)):
         pprint(f" - {os.path.join(FIG_DIR, f)}")
 

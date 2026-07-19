@@ -21,6 +21,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import sys
+# Force l'UTF-8 en sortie, quel que soit l'encodage par défaut de la console
+# (corrige un plantage Windows/cp1252 si un caractère spécial est affiché).
+if sys.stdout.encoding is None or sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 
 def find_project_root(start_path, marker="09_Data"):
     path = os.path.abspath(start_path)
@@ -92,8 +99,45 @@ def main():
     section("0. Objectif de cette analyse")
     pprint(
         "Vérifier si la proposition pilotée par le modèle ML (groupe 'Modèle') convertit "
-        "significativement mieux que la proposition non ciblée (groupe 'Témoin'), sur le taux de "
-        "passage vers une adhésion Gold ou Platinium. Voir prompt v0.4, section 18.6."
+        "significativement mieux que la proposition du groupe 'Témoin', sur le taux de passage "
+        "vers une adhésion Gold ou Platinium."
+    )
+    pprint(
+        "Important : le groupe 'Témoin' ne reçoit PAS une proposition aléatoire. Il reçoit une "
+        "proposition issue d'un score de fidélisation construit à partir de RÈGLES MÉTIER que "
+        "nous avons définies nous-mêmes (nombre de visites, profil déclaré, engagement autour "
+        "d'un artiste, longueur du commentaire, email renseigné — voir analyse_survey.py, "
+        "section 11), SANS aucun Machine Learning. Ce test A/B compare donc concrètement "
+        "'notre modèle ML' à 'nos règles métier', et non 'notre modèle' à 'du hasard' — une "
+        "comparaison plus exigeante et plus honnête."
+    )
+
+    section("Repère — c'est quoi le Chi² ?")
+    pprint(
+        "Le Chi² (« khi-deux ») est un test statistique qui répond à une question simple : "
+        "l'écart observé entre le groupe Modèle et le groupe Témoin est-il réel, ou pourrait-il "
+        "n'être qu'un hasard de tirage sur ce volume de données ?"
+    )
+    print()
+    pprint(
+        "Comment le lire : plus le Chi² est élevé, plus l'écart a des chances d'être réel. On le "
+        "compare à un seuil de référence (calculé plus bas, ex. 3,841 pour 2 groupes) :"
+    )
+    print(
+        "  - Chi² AU-DESSUS du seuil  -> l'écart est jugé statistiquement significatif : le\n"
+        "    résultat peut raisonnablement être utilisé pour décider (ex. généraliser la\n"
+        "    proposition du modèle ML à tous les visiteurs).\n"
+        "  - Chi² EN DESSOUS du seuil -> l'écart n'est pas encore fiable : il faut accumuler plus\n"
+        "    d'interactions avant de pouvoir conclure, sous peine de baser une décision marketing\n"
+        "    sur du bruit statistique plutôt que sur un vrai effet."
+    )
+    print()
+    pprint(
+        "En résumé pour un usage marketing : ne pas se fier au seul pourcentage de conversion "
+        "(« Modèle 60% vs Témoin 53% », section 2 plus bas) sans regarder le verdict du Chi² "
+        "(section 3 plus bas) — un écart de quelques points peut sembler encourageant à l'œil, "
+        "tout en restant, statistiquement, un simple coup de dé tant que le volume de données "
+        "est faible."
     )
 
     if not os.path.isfile(LOG_PATH):

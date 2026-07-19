@@ -35,6 +35,22 @@ def truncate_medium(text, max_len=30):
 
     return text.strip()
 
+def truncate_text(text, max_len=160):
+    """Tronque un paragraphe à max_len caractères, en conservant le dernier mot
+    entier (coupe au dernier espace) et en ajoutant une ellipse — contrairement
+    à truncate_medium (qui coupe au premier point/virgule, adapté aux légendes
+    courtes mais pas aux textes de présentation)."""
+    if pd.isna(text):
+        return ""
+    text = str(text).strip()
+    if len(text) <= max_len:
+        return text
+    truncated = text[:max_len]
+    last_space = truncated.rfind(" ")
+    truncated = truncated[:last_space] if last_space > 0 else truncated
+    return truncated.strip() + "…"
+
+
 def apply_photo_frame_style():
     st.markdown(
         """
@@ -311,8 +327,8 @@ def load_events_excel(filepath: str) -> pd.DataFrame:
 
 def render_single_event(row: dict, n_photos: int = 4):
     """Page d'un évènement/exposition unique (une ligne du fichier events) :
-    toutes les infos brutes + galerie de photos liées à la Culture ou
-    l'Artiste concerné (même format que la page album)."""
+    description à gauche (resserrée), boîte de fidélité mise en avant à
+    droite, puis galerie de photos liées à la Culture ou l'Artiste concerné."""
     import html
 
     theme = row.get("Thèmatique")
@@ -323,22 +339,28 @@ def render_single_event(row: dict, n_photos: int = 4):
     inscription = row.get("Inscription")
     presentation = row.get("Présentation")
 
-    st.title(str(theme))
-    st.write(f"Type : {event_type}")
-    st.write(f"Type Expo : {type_expo}")
+    col_left, col_right = st.columns([1, 1])
 
-    date_line = f"Du {date_debut:%d/%m/%Y}" if pd.notna(date_debut) else ""
-    if pd.notna(date_fin):
-        date_line += f" au {date_fin:%d/%m/%Y}"
-    if date_line:
-        st.write(date_line)
+    with col_left:
+        st.title(str(theme))
+        st.write(f"Type : {event_type}")
+        st.write(f"Type Expo : {type_expo}")
 
-    st.write(f"Inscription : {inscription}")
+        date_line = f"Du {date_debut:%d/%m/%Y}" if pd.notna(date_debut) else ""
+        if pd.notna(date_fin):
+            date_line += f" au {date_fin:%d/%m/%Y}"
+        if date_line:
+            st.write(date_line)
 
-    if pd.notna(presentation) and str(presentation).strip():
-        st.write(str(presentation))
-    else:
-        st.write("_Présentation à venir._")
+        st.write(f"Inscription : {inscription}")
+
+        if pd.notna(presentation) and str(presentation).strip():
+            st.write(truncate_text(str(presentation), max_len=160))
+        else:
+            st.write("_Présentation à venir._")
+
+    with col_right:
+        render_loyalty_invite_box(event_type)
 
     df = st.session_state.df
 
@@ -368,7 +390,7 @@ def render_single_event(row: dict, n_photos: int = 4):
         st.markdown(gallery_html, unsafe_allow_html=True)
 
     st.divider()
-    render_loyalty_gate_and_offers(event_type)
+    render_loyalty_results(event_type)
 
 
 # ============================================================================
@@ -504,11 +526,32 @@ def assign_ab_group(email: str) -> str:
     return "Modèle" if int(h[-1], 16) % 2 == 0 else "Témoin"
 
 
-def _neutral_proposal(email: str) -> str:
-    """Proposition NON pilotée par le modèle, pour le groupe Témoin — même
-    logique de stabilité par hash, mais indépendante du score ML."""
-    h = hashlib.md5(("temoin_" + email.strip().lower()).encode()).hexdigest()
-    return ["Newsletter", "Gold", "Platinium"][int(h[:2], 16) % 3]
+def _rule_based_proposal(visitor_row) -> str:
+    """Proposition du groupe Témoin : un score de fidélisation basé sur des
+    RÈGLES MÉTIER explicites que nous avons définies (aucun Machine Learning
+    ici) — repris du score d'assiduité de analyse_survey.py (section 11) :
+      +2 si Nb_visites == 'Régulier'         +1 si Nb_visites == '> 10 fois'
+      +2 si Profil == 'Initié'
+      +1 si Venu_pour_artiste == 'Yes'       +1 si Decouvert_artiste == 'Yes'
+      +1 si Longueur_commentaire == 'Long'   +1 si Email renseigné
+    Seuils : score >= 5 -> Platinium, score >= 3 -> Gold, sinon Newsletter.
+    C'est ce score, PAS un modèle appris, qui pilote la proposition du groupe
+    Témoin — le test A/B compare ainsi 'notre modèle ML' à 'nos règles métier',
+    pas 'notre modèle' à 'du hasard'."""
+    score = 0
+    score += 2 if visitor_row.get("Nb_visites") == "Régulier" else 1 if visitor_row.get("Nb_visites") == "> 10 fois" else 0
+    score += 2 if visitor_row.get("Profil") == "Initié" else 0
+    score += 1 if visitor_row.get("Venu_pour_artiste") == "Yes" else 0
+    score += 1 if visitor_row.get("Decouvert_artiste") == "Yes" else 0
+    score += 1 if visitor_row.get("Longueur_commentaire") == "Long" else 0
+    score += 1 if visitor_row.get("Email", "") != "" else 0
+
+    if score >= 5:
+        return "Platinium"
+    elif score >= 3:
+        return "Gold"
+    else:
+        return "Newsletter"
 
 
 def log_ab_test_interaction(ab_log_path: str, email: str, groupe: str, proba_v1: float,
@@ -651,32 +694,45 @@ def render_offres(events_df: pd.DataFrame, type_offre: str, niveau: str):
             st.write(row.get("Présentation", ""))
 
 
-def render_loyalty_gate_and_offers(type_offre: str):
-    """Portail affiché en haut des pages 'Expositions Temporaires' / 'Evènements' :
-    - demande l'email du visiteur ;
+def render_loyalty_invite_box(type_offre: str):
+    """Boîte d'identification compacte et mise en avant (bordure, argumentaire
+    marketing court), pensée pour être placée en haut de page, par exemple en
+    colonne à droite d'une description. Ne fait QUE capturer l'email — les
+    résultats (offres, œuvres) sont affichés séparément par
+    render_loyalty_results(), une fois l'email validé."""
+    with st.container(border=True):
+        st.markdown("#### 🎁 Vous êtes déjà venu(e) ?")
+        st.write(
+            "Identifiez-vous pour découvrir votre programme de fidélité MET : accueil "
+            "personnalisé, présentation par nos experts pour les initiés, réponses à vos "
+            "questions, dans un cadre feutré et exceptionnel."
+        )
+        email_input = st.text_input(
+            "Votre email",
+            key="loyalty_email_input",
+            placeholder="votre.email@exemple.test",
+        )
+        if st.button("Valider", key="loyalty_valider"):
+            st.session_state["loyalty_email"] = email_input
+            st.session_state.pop("loyalty_choice", None)
+
+        if st.session_state.get("loyalty_email"):
+            st.caption("⬇️ Votre offre personnalisée s'affiche plus bas sur cette page.")
+
+
+def render_loyalty_results(type_offre: str):
+    """Affiche, à partir de l'email déjà saisi via render_loyalty_invite_box :
     - si reconnu dans le Survey, assigne un groupe A/B (Modèle/Témoin, stable
       par hash email) et calcule via le modèle ML actif (v1 ou v2 selon
       l'historique disponible) sa probabilité d'engagement culturel ;
     - propose 3 choix (Newsletter / Gold / Platinium) — le plus pertinent mis
       en avant pour le groupe Modèle (seuils : >=60% Platinium, 30-60% Gold,
-      <30% Newsletter), une proposition neutre (non pilotée) pour le groupe
+      <30% Newsletter), un score par règles métier -- non-ML -- pour le groupe
       Témoin, afin de permettre la comparaison A/B ;
     - journalise chaque interaction dans ab_test_log.csv (fichier persistant,
       survit aux redémarrages de l'application) ;
     - affiche les offres correspondant au choix retenu, et une galerie
       d'œuvres personnalisée."""
-    st.subheader("Vous êtes déjà venu(e) ? Identifiez-vous")
-    st.write("Renseignez l'email utilisé lors d'un précédent survey pour découvrir votre programme de fidélité MET.")
-
-    email_input = st.text_input(
-        "Votre email",
-        key="loyalty_email_input",
-        placeholder="votre.email@exemple.test",
-    )
-    if st.button("Valider", key="loyalty_valider"):
-        st.session_state["loyalty_email"] = email_input
-        st.session_state.pop("loyalty_choice", None)
-
     email_val = st.session_state.get("loyalty_email", "")
     survey_df = st.session_state.get("survey_df")
     ab_log_path = st.session_state.get("ab_log_file")
@@ -699,28 +755,44 @@ def render_loyalty_gate_and_offers(type_offre: str):
             else:
                 recommande_modele = "Newsletter"
 
-            # Groupe Témoin : proposition neutre, non pilotée par le score (nécessaire
-            # pour pouvoir comparer objectivement les 2 groupes dans l'A/B test).
-            recommande = recommande_modele if groupe == "Modèle" else _neutral_proposal(email_val)
+            # Modèle vs scoring par règles : toujours calculer les deux, pour pouvoir les
+            # comparer côte à côte à des fins de démonstration (l'intérêt du ML se voit
+            # justement en le confrontant systématiquement au scoring basique).
+            recommande_regles = _rule_based_proposal(visitor)
+            recommande = recommande_modele if groupe == "Modèle" else recommande_regles
 
-            st.success(
-                f"Bienvenue ! D'après votre profil de visite (probabilité d'engagement culturel "
-                f"estimée par notre modèle : {proba:.0%}), voici ce que nous vous proposons :"
-            )
-            st.caption(f"Modèle actif : {version_modele} — entraîné sur {n_rows} ligne(s).")
+            pitch_elite_met = {
+                "Newsletter": "📰 **Notre offre pour vous : la newsletter mensuelle Elite MET** — restez "
+                              "informé(e) de toute notre actualité culturelle.",
+                "Gold": "🥇 **Notre offre pour vous : Gold, programme Elite MET** — 4 prestations "
+                        "exclusives pour cette année.",
+                "Platinium": "💎 **Notre offre pour vous : Platinium, programme Elite MET** — 10 "
+                             "prestations exclusives pour cette année.",
+            }
 
-            if groupe == "Modèle":
-                st.info(f"🎯 Palier déduit par le modèle : **{recommande_modele}** (groupe A/B : Modèle — "
-                        f"proposition pilotée par le score).")
-            else:
-                st.info(f"🎯 Palier que le modèle aurait recommandé : **{recommande_modele}** — mais ce "
-                        f"visiteur est dans le groupe A/B **Témoin** : il reçoit une proposition neutre "
-                        f"(**{recommande}**), non pilotée, pour permettre la comparaison.")
+            with st.container(border=True):
+                st.markdown(pitch_elite_met[recommande])
+                st.write("")
+
+                st.success(
+                    f"Bienvenue ! D'après votre profil de visite (probabilité d'engagement culturel "
+                    f"estimée par notre modèle : {proba:.0%}), voici ce que nous vous proposons :"
+                )
+                st.caption(f"Modèle actif : {version_modele} — entraîné sur {n_rows} ligne(s).")
+                st.write("")
+
+                pilote = "modèle ML" if groupe == "Modèle" else "scoring par règles métier"
+                st.info(
+                    f"🎯 **Démonstration ML vs règles métier** — pour ce visiteur, le modèle ML "
+                    f"propose **{recommande_modele}**, notre scoring par règles métier (non-ML) "
+                    f"propose **{recommande_regles}**. C'est ici le **{pilote}** qui pilote l'offre "
+                    f"affichée (groupe A/B : **{groupe}**)."
+                )
 
             labels = {
                 "Newsletter": "📰 Recevoir la newsletter mensuelle",
-                "Gold": "🥇 Devenir membre Gold",
-                "Platinium": "💎 Devenir membre Platinium",
+                "Gold": "🥇 Devenir membre Gold (4 prestations)",
+                "Platinium": "💎 Devenir membre Platinium (10 prestations)",
             }
             cols = st.columns(3)
             for key, col in zip(labels, cols):
@@ -754,9 +826,93 @@ def render_loyalty_gate_and_offers(type_offre: str):
         render_recommended_artworks(visitor)
 
 
+def render_loyalty_gate_and_offers(type_offre: str):
+    """Version 'tout en un', pour les pages qui n'ont pas besoin d'une mise en
+    page en colonnes (ex. la page 'Découvrir') : boîte d'identification puis
+    résultats, l'un en dessous de l'autre."""
+    render_loyalty_invite_box(type_offre)
+    render_loyalty_results(type_offre)
+
+
 def render_offres_landing_page(page_title: str, type_offre: str):
     """Page d'accueil pour 'Expositions Temporaires' ou 'Evènements' : portail
     email + programme de fidélité piloté par le modèle ML + offres + œuvres
     recommandées, filtré sur le Type d'offre concerné."""
     st.title(page_title)
     render_loyalty_gate_and_offers(type_offre)
+
+
+def render_procedures_exploitation():
+    """Page 'Procédures d'exploitation' — distincte de la phase projet (Admin) :
+    destinée à la personne qui exploite le site au quotidien (ex. côté
+    Marketing), sans avoir besoin d'accès technique. Mode opératoire du
+    moteur de recommandation + repères de lecture (Chi², groupes A/B)."""
+    st.title("Procédures d'exploitation")
+    st.caption("Phase d'exploitation du site — distincte de la phase projet (voir page Admin).")
+
+    st.markdown("""
+### Objet de la procédure
+
+Cette procédure décrit comment exploiter et surveiller le moteur de recommandation du
+site (programme de fidélité Newsletter / Gold / Platinium) : relancer le tableau de bord
+KPIs, et lire correctement ses résultats.
+
+**Qui reçoit quoi ?**
+- **Groupe Modèle** : proposition pilotée par le modèle de Machine Learning (arbre de décision).
+- **Groupe Témoin** : proposition issue d'un score de règles métier (non-ML), défini par nous —
+  **pas** une proposition aléatoire. Le test compare donc « notre modèle ML » à « nos règles
+  métier », pas « notre modèle » à « du hasard ».
+
+Le tableau de bord s'appuie sur un test statistique appelé **Chi²**, comparé à un **seuil
+critique** (valeur de référence à ne pas dépasser en dessous de laquelle l'écart n'est pas
+fiable). Une fois l'analyse "KPIs A/B Test" lancée (voir mode opératoire ci-dessous), les
+deux valeurs — Chi² et seuil critique — apparaissent ensemble dans le rapport affiché,
+section **"3. Test statistique (Chi²)"** (ligne "Chi² = ..." et ligne "Seuil critique...").
+Le chapitre "Repère — c'est quoi le Chi² ?" plus bas explique comment comparer les deux.
+
+---
+
+### Mode opératoire — Relancer les KPIs A/B Test
+
+**1. Fermer et supprimer l'ancien journal**
+- Fermer `ab_test_log.csv` s'il est ouvert dans Excel (sinon suppression impossible, fichier verrouillé).
+- Supprimer le fichier : `09_Data/ab_test_log.csv`
+
+**2. Vérifier que les scripts sont à jour** dans `10_Dev/03 - Analyse des données/` :
+`utils.py` (dans `utils/`), `simulate_ab_test_traffic.py`, `analyse_ab_test.py`, `analyse_ml.py`.
+
+**3. Regénérer le journal (simulation)** — terminal dans `10_Dev/03 - Analyse des données/` :
+```
+python simulate_ab_test_traffic.py 60
+```
+Le nombre `60` est le nombre d'interactions simulées, ajustable librement.
+
+**4. Vérifier le tableau de bord** : aller dans Admin → "KPIs A/B Test".
+
+---
+
+### Repère — c'est quoi le Chi² ?
+
+Le **Chi²** (« khi-deux ») est un test statistique qui répond à une question simple :
+l'écart observé entre le groupe **Modèle** et le groupe **Témoin** est-il réel, ou
+pourrait-il n'être qu'un hasard de tirage sur ce volume de données ?
+
+Le **seuil critique** est la valeur de référence à laquelle on compare le Chi² pour trancher
+cette question — un chiffre fixe calculé une fois pour toutes selon le nombre de groupes
+comparés (ex. 3,841 pour 2 groupes), affiché juste à côté du Chi² dans le rapport.
+
+**Comment le lire :** plus le Chi² est élevé, plus l'écart a des chances d'être réel.
+On le compare au seuil critique :
+
+- **Chi² au-dessus du seuil** → l'écart est jugé statistiquement significatif : le
+  résultat peut raisonnablement être utilisé pour décider (ex. généraliser la
+  proposition du modèle ML à tous les visiteurs).
+- **Chi² en dessous du seuil** → l'écart n'est pas encore fiable : il faut accumuler
+  plus d'interactions avant de conclure, sous peine de baser une décision marketing
+  sur du bruit statistique plutôt que sur un vrai effet.
+
+**En résumé pour un usage marketing :** ne pas se fier au seul pourcentage de
+conversion (« Modèle 60% vs Témoin 53% ») sans regarder le verdict du Chi² —
+un écart de quelques points peut sembler encourageant à l'œil, tout en restant,
+statistiquement, un simple coup de dé tant que le volume de données est faible.
+""")

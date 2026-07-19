@@ -24,6 +24,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import sys
+# Force l'UTF-8 en sortie, quel que soit l'encodage par défaut de la console
+# (corrige un plantage Windows/cp1252 si un caractère spécial est affiché).
+if sys.stdout.encoding is None or sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 FIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figures_survey")
 os.makedirs(FIG_DIR, exist_ok=True)
 

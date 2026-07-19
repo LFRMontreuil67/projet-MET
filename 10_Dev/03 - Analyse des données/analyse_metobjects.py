@@ -13,6 +13,13 @@ import re
 import textwrap
 import pandas as pd
 
+import sys
+# Force l'UTF-8 en sortie, quel que soit l'encodage par défaut de la console
+# (corrige un plantage Windows/cp1252 si un caractère spécial est affiché).
+if sys.stdout.encoding is None or sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 
 def find_project_root(start_path, marker="09_Data"):
     """Remonte l'arborescence depuis start_path jusqu'à trouver un dossier
